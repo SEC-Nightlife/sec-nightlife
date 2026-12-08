@@ -35,6 +35,7 @@ import {
 import crypto from 'crypto';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode, zoneOf } from '../lib/timezone.js';
 import { resolveFeedScope, scopeWhere } from '../lib/feedScope.js';
+import { scheduleVenueEventPush } from '../lib/discoveryPush.js';
 
 const router = Router();
 
@@ -1572,6 +1573,7 @@ router.post('/', authenticateToken, async (req, res, next) => {
     ensureGroupChatForEvent(event.id, event.title).catch((e) => {
       logger.error('Group chat creation after event failed', { eventId: event.id, message: e?.message });
     });
+    if (event.status === 'published') scheduleVenueEventPush(event.id);
     res.status(201).json({ id: event.id, title: event.title, venue_id: event.venueId });
   } catch (err) {
     next(err);
@@ -1761,7 +1763,9 @@ router.patch('/:id', authenticateToken, async (req, res, next) => {
       }
     }
 
+    const wasPublished = event.status === 'published';
     const updated = await prisma.event.update({ where: { id: event.id }, data: updates });
+    if (updated.status === 'published' && !wasPublished) scheduleVenueEventPush(updated.id);
     if (updated.status === 'published') {
       ensureGroupChatForEvent(updated.id, updated.title).catch((e) => {
         logger.error('Group chat creation on publish failed', { eventId: updated.id, message: e?.message });

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { sendEmail } from '../lib/email.js';
 import { logger } from '../lib/logger.js';
+import { sendPushToUser } from '../lib/pushDelivery.js';
 import { clearExpiredMenuSpecials } from '../lib/menuSpecials.js';
 import { zoneOf, zonedDateTimeToUtc } from '../lib/timezone.js';
 
@@ -237,6 +238,16 @@ router.get('/event-interest-reminders', async (req, res, next) => {
           where: { id: userId },
           select: { email: true, deletedAt: true },
         });
+        void sendPushToUser(userId, {
+          type: 'EVENT_INTEREST_REMINDER',
+          title: 'Event starting soon',
+          body: reminderBody,
+          path: `/EventDetails?id=${encodeURIComponent(event.id)}`,
+          referenceId: event.id,
+        }).catch((pushErr) => {
+          logger.warn('event-interest-reminder push failed', { userId, eventId: event.id, err: pushErr?.message });
+        });
+
         if (user?.email && !user.deletedAt) {
           try {
             await sendEmail({

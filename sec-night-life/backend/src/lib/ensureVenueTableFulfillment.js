@@ -18,6 +18,7 @@ import { recordVenueHostParticipation } from './tableHistory.js';
 import { windowEndInstant } from './dayBookingWindows.js';
 import { splitSecPlatform, ensureVenueTablePayoutLedger } from './paystackPayout.js';
 import { logger } from './logger.js';
+import { scheduleFriendHostedTablePush } from './discoveryPush.js';
 import { netOfServiceFee } from './serviceFee.js';
 
 const HOST_FULFILLMENT_TX_OPTS = { timeout: 30000, maxWait: 10000 };
@@ -231,6 +232,9 @@ export async function ensureVenueTableFulfillmentForPayment(reference, paystackD
     where: { id: String(venueTableId) },
     include: { event: true, venue: true },
   });
+  if (isHostMode && refreshedVt?.hostedTableId) {
+    scheduleFriendHostedTablePush(refreshedVt.hostedTableId);
+  }
 
   if (isHostMode && !refreshedVt?.hostedTableId) {
     logger.warn('ensureVenueTableFulfillmentForPayment: host table still missing', {

@@ -11,6 +11,7 @@ import { createInAppNotification } from '../lib/inAppNotifications.js';
 import { sendEmail } from '../lib/email.js';
 import { ensureDayCustomVenueTable } from '../lib/ensureDayCustomVenueTable.js';
 import { ensureHostedTableFromVenueHostPayment } from '../lib/venueTableHostAfterPayment.js';
+import { scheduleFriendHostedTablePush } from '../lib/discoveryPush.js';
 import { ensureVenueTableFulfillmentForPayment } from '../lib/ensureVenueTableFulfillment.js';
 import { notifyPaymentSuccess } from '../lib/paymentNotifications.js';
 import { buildPaystackInitializeBody } from '../lib/paystackInitialize.js';
@@ -1167,6 +1168,9 @@ router.post('/:tableId/join', authenticateToken, async (req, res, next) => {
           });
           if (!hostResult.ok) {
             throw new Error(hostResult.error || 'host_create_failed');
+          }
+          if (hostResult.hostedTable?.id && hostResult.hostedTable.isPublic !== false) {
+            scheduleFriendHostedTablePush(hostResult.hostedTable.id);
           }
         }
       });

@@ -194,6 +194,10 @@ enum NotificationType {
   VENDOR_REVIEW_RECEIVED
   VENDOR_INQUIRY_RECEIVED
   VENDOR_INQUIRY_UPDATED
+  NEARBY_VENUE_EVENT
+  FRIEND_LISTING
+  NEARBY_VENUE
+  VENUE_COMPLIANCE
 }
 
 enum VendorInquiryStatus {
@@ -481,6 +485,7 @@ model User {
   promoterVenueMessagesSent   PromoterVenueMessage[]     @relation("PromoterVenueMessageSender")
   weekendRemindersSent        WeekendReminderSent[]
   pushDeviceTokens            PushDeviceToken[]
+  discoveryPushesSent         DiscoveryPushSent[]
   refundRequests              RefundRequest[]            @relation("RefundRequestUser")
   refundRequestsApproved      RefundRequest[]            @relation("RefundRequestApprovedBy")
   orderFulfillments           OrderFulfillment[]
@@ -579,6 +584,7 @@ model UserProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([countryCode, city])
+  @@index([latitude, longitude])
   @@map("user_profiles")
 }
 
@@ -2854,6 +2860,20 @@ model WeekendReminderSent {
 
   @@unique([userId, weekKey])
   @@map("weekend_reminder_sent")
+}
+
+model DiscoveryPushSent {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  kind      String
+  entityId  String   @map("entity_id")
+  sentAt    DateTime @default(now()) @map("sent_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, entityId])
+  @@index([kind, entityId])
+  @@map("discovery_push_sent")
 }
 
 model PushDeviceToken {

@@ -31,6 +31,8 @@ const defaultPrefs = {
       messages: true,
       promotions: true,
       appUpdates: true,
+      nearbyListings: true,
+      friendListings: true,
     },
     email: {
       eventReminders: true,

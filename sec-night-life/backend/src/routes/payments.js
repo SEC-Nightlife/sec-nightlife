@@ -15,6 +15,7 @@ import { recordTableHistory, recordVenueHostParticipation, hostParticipationOccu
 import { upsertConfirmedAttendance } from '../lib/eventAttendance.js';
 import { sendEmail } from '../lib/email.js';
 import { createInAppNotification } from '../lib/inAppNotifications.js';
+import { scheduleFriendHousePartyPush, scheduleFriendHostedTablePush } from '../lib/discoveryPush.js';
 import { logger } from '../lib/logger.js';
 import { normalizeHostingConfig } from '../lib/hostingConfig.js';
 import { expectedTotalFromMetadata } from '../lib/checkoutLines.js';
@@ -468,14 +469,16 @@ async function applyReferenceSideEffects(reference, paystackData) {
   if (metadata.type === 'HOUSE_PARTY_PUBLISH' && housePartyIdMeta && userId) {
     const party = await prisma.houseParty.findFirst({ where: { id: String(housePartyIdMeta) } });
     if (party && party.hostUserId === userId && Math.abs(Number(amount) - HOUSE_PARTY_PUBLISH_ZAR) < 0.02) {
+      const firstPublish = party.status !== 'PUBLISHED';
       await prisma.houseParty.update({
         where: { id: party.id },
         data: {
           status: 'PUBLISHED',
-          publishedAt: new Date(),
+          publishedAt: party.publishedAt || new Date(),
           publishPaystackRef: reference,
         },
       });
+      if (firstPublish) scheduleFriendHousePartyPush(party.id);
       await createInAppNotification({
         userId: party.hostUserId,
         type: 'EVENT_JOINED',
@@ -916,6 +919,9 @@ async function applyReferenceSideEffects(reference, paystackData) {
     }
 
     const vtAfterHost = await prisma.venueTable.findUnique({ where: { id: String(venueTableId) } });
+    if (isHostRepair && vtAfterHost?.hostedTableId) {
+      scheduleFriendHostedTablePush(vtAfterHost.hostedTableId);
+    }
 
     const vtMember = await prisma.venueTableMember.findFirst({
       where: {
@@ -1129,6 +1135,7 @@ async function applyReferenceSideEffects(reference, paystackData) {
             },
           });
           await ensureHostedTableLiveAfterListingPayment(hosted.id);
+          if (hosted.isPublic) scheduleFriendHostedTablePush(hosted.id);
           const hostMem = await prisma.hostedTableMember.findFirst({
             where: { hostedTableId: hosted.id, userId: String(userId) },
           });
@@ -1371,6 +1378,7 @@ async function applyReferenceSideEffects(reference, paystackData) {
             },
           });
           await ensureHostedTableLiveAfterListingPayment(ht.id);
+          if (ht.isPublic) scheduleFriendHostedTablePush(ht.id);
           logFriendActivity({
             userId: String(userId),
             activityType: 'HOSTED_TABLE',

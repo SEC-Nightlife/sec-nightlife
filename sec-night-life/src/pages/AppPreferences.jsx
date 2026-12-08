@@ -307,6 +307,8 @@ export default function AppPreferences() {
               { key: 'messages', label: t('messages') },
               { key: 'promotions', label: t('promotionsFromVenues') },
               { key: 'appUpdates', label: t('appUpdates') },
+              { key: 'nearbyListings', label: t('nearbyListings') },
+              { key: 'friendListings', label: t('friendListings') },
             ].map(({ key, label }) => (
               <div
                 key={key}

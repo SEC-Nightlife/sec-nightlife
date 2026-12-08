@@ -22,7 +22,11 @@ function pushPathForNotification(data) {
     return data.referenceId;
   }
   if (data.referenceType === 'message' || data.type === 'MESSAGE') return '/Messages';
+  if (data.type === 'EVENT_INTEREST_REMINDER' && data.referenceId && !String(data.referenceId).startsWith('/')) {
+    return `/EventDetails?id=${encodeURIComponent(data.referenceId)}`;
+  }
   if (data.referenceType === 'event' || data.type === 'EVENT_REMINDER') return '/Notifications';
+  if (typeof data.referenceId === 'string' && data.referenceId.startsWith('/')) return data.referenceId;
   return '/Notifications';
 }
 
@@ -32,6 +36,7 @@ async function maybeSendPush(userId, data) {
     body: data.body,
     path: pushPathForNotification(data),
     referenceId: data.referenceId,
+    type: data.type,
   }).catch(() => {});
 }
 

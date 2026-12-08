@@ -1,5 +1,11 @@
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
+import { pushAllowedForType } from './pushPrefs.js';
+
+const STALE_TOKEN_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+]);
 
 let messagingPromise = null;
 
@@ -31,10 +37,17 @@ async function getMessaging() {
 
 /**
  * Send FCM notification to all registered device tokens for a user.
- * No-op when FIREBASE_SERVICE_ACCOUNT_JSON is unset or user has no tokens.
+ * No-op when FIREBASE_SERVICE_ACCOUNT_JSON is unset, the user turned the
+ * category off, or the user has no tokens. Dead tokens are removed.
  */
-export async function sendPushToUser(userId, { title, body, path = null, referenceId = null }) {
+export async function sendPushToUser(userId, { title, body, path = null, referenceId = null, type = null }) {
   if (!userId || !title) return;
+
+  const profile = await prisma.userProfile.findUnique({
+    where: { userId },
+    select: { notificationPrefs: true },
+  });
+  if (!pushAllowedForType(profile?.notificationPrefs, type)) return;
 
   const messaging = await getMessaging();
   if (!messaging) return;
@@ -49,6 +62,7 @@ export async function sendPushToUser(userId, { title, body, path = null, referen
   const data = {};
   if (path) data.path = String(path);
   if (referenceId) data.referenceId = String(referenceId);
+  if (type) data.type = String(type);
 
   try {
     const result = await messaging.sendEachForMulticast({
@@ -59,11 +73,20 @@ export async function sendPushToUser(userId, { title, body, path = null, referen
       apns: { payload: { aps: { sound: 'default' } } },
     });
 
+    const stale = [];
+    result.responses.forEach((resp, i) => {
+      if (!resp.success && STALE_TOKEN_CODES.has(resp.error?.code)) stale.push(tokens[i]);
+    });
+    if (stale.length) {
+      await prisma.pushDeviceToken.deleteMany({ where: { token: { in: stale } } });
+    }
+
     if (result.failureCount > 0) {
       logger.warn('FCM partial failure', {
         userId,
         successCount: result.successCount,
         failureCount: result.failureCount,
+        staleTokens: stale.length,
       });
     }
   } catch (err) {

@@ -10,6 +10,7 @@ import { requireAdmin } from '../middleware/rbac.js';
 import { auditFromReq } from '../lib/audit.js';
 import { privateDownloadUrl, signCloudinaryUrl } from '../lib/cloudinarySignedUrl.js';
 import { createInAppNotification, notifyAllUsersPlatformAnnouncement } from '../lib/inAppNotifications.js';
+import { scheduleVenueApprovedPush } from '../lib/discoveryPush.js';
 import {
   notifyUserSuspended,
   notifyUserUnsuspended,
@@ -1338,6 +1339,31 @@ router.patch('/venues/:id/compliance', async (req, res, next) => {
       entityId: venue.id,
       metadata: { venueName: venue.name, status, note },
     });
+
+    const venuePath = `/VenueProfile?id=${encodeURIComponent(venue.id)}`;
+    if (status === 'approved') {
+      await createInAppNotification({
+        userId: venue.ownerUserId,
+        venueId: venue.id,
+        type: 'VENUE_COMPLIANCE',
+        title: 'Your venue is live',
+        body: `${venue.name} is now on SEC.`,
+        referenceId: venuePath,
+        referenceType: 'ROUTE',
+      });
+      scheduleVenueApprovedPush(venue.id);
+    } else if (status === 'rejected') {
+      const reason = note ? ` ${note}` : '';
+      await createInAppNotification({
+        userId: venue.ownerUserId,
+        venueId: venue.id,
+        type: 'VENUE_COMPLIANCE',
+        title: 'Venue not approved',
+        body: `${venue.name} was not approved.${reason}`,
+        referenceId: venuePath,
+        referenceType: 'ROUTE',
+      });
+    }
 
     res.json({ success: true, venue: { id: venue.id, complianceStatus: venue.complianceStatus } });
   } catch (err) {

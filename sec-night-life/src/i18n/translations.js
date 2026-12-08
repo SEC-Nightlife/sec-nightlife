@@ -44,6 +44,8 @@ export const translations = {
     promotionsFromVenues: 'Promotions from venues',
     promotions: 'Promotions from venues',
     appUpdates: 'App updates',
+    nearbyListings: 'Events and venues near me',
+    friendListings: 'Friends listing near me',
     emailNotifications: 'Email Notifications',
     emailEventReminders: 'Email event reminders',
     emailPromotions: 'Email promotions',
