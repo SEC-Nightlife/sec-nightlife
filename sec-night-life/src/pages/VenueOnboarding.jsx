@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import ImageCropDialog from '@/components/profile/ImageCropDialog';
 import { useImageCropUpload } from '@/hooks/useImageCropUpload';
-import { COVER_CROP_DIALOG_PROPS } from '@/lib/coverImageAspect';
+import { FIT_IMAGE_CROP_DIALOG_PROPS } from '@/lib/coverImageAspect';
+import VenueCoverFrame from '@/components/media/VenueCoverFrame';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -982,15 +983,22 @@ export default function VenueOnboarding() {
                 <div className="flex-[2]">
                   <Label className="text-gray-400 text-sm">Cover Image</Label>
                   <label className="cursor-pointer mt-2 block">
-                    <div className="w-full aspect-video rounded-xl bg-[#141416] border border-[#262629] flex items-center justify-center overflow-hidden">
-                      {formData.cover_image_url ? (
-                        <img key={`cover-${brandingPreviewKey}-${formData.cover_image_url}`} src={formData.cover_image_url} alt="" className="w-full h-full object-cover" />
-                      ) : (
+                    {formData.cover_image_url ? (
+                      <VenueCoverFrame
+                        key={`cover-${brandingPreviewKey}-${formData.cover_image_url}`}
+                        src={formData.cover_image_url}
+                        alt=""
+                      />
+                    ) : (
+                      <div className="venue-card__image flex items-center justify-center">
                         <Upload className="w-6 h-6 text-gray-600" />
-                      )}
-                    </div>
+                      </div>
+                    )}
                     <input type="file" accept="image/*" className="hidden" onChange={coverCrop.handleInputChange} />
                   </label>
+                  <p className="text-xs mt-1" style={{ color: 'var(--sec-text-muted)' }}>
+                    This is how the image appears on Home. Wide photos stay landscape. Posters use a taller card.
+                  </p>
                   <p className="text-xs mt-1" style={{ color: uploadProgress.cover_image_url === 'error' ? '#ef4444' : 'var(--sec-text-muted)' }}>
                     {uploadProgress.cover_image_url === 'uploading'
                       ? 'Uploading cover image...'
@@ -1614,7 +1622,7 @@ export default function VenueOnboarding() {
         open={coverCrop.cropOpen}
         onOpenChange={coverCrop.onCropOpenChange}
         imageSrc={coverCrop.cropSrc}
-        {...COVER_CROP_DIALOG_PROPS}
+        {...FIT_IMAGE_CROP_DIALOG_PROPS}
         title="Crop cover image"
         onCropped={coverCrop.handleCropped}
         outputFileName="venue-cover.jpg"

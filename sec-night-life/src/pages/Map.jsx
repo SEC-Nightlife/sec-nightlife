@@ -23,6 +23,7 @@ import { usePreferences } from '@/context/PreferencesContext';
 import { getDirectionsActions } from '@/lib/openDirections';
 import { toast } from 'sonner';
 import { getCurrentLocation, locationErrorMessage } from '@/lib/getCurrentLocation';
+import { PosterThumb } from '@/components/media/PosterFrame';
 import { countryMapCenter, countryName } from '@/lib/countries';
 
 // Last-resort centre when we know nothing about the viewer's location
@@ -541,13 +542,19 @@ export default function Map() {
               </button>
 
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
-                <div style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: 'var(--sec-bg-elevated)', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {selectedItem.cover_image_url ? (
-                    <img src={selectedItem.cover_image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <MapPin size={24} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
-                  )}
-                </div>
+                {viewMode === 'events' ? (
+                  <PosterThumb src={selectedItem.cover_image_url} alt="" width={56} radius={12}>
+                    <Calendar size={24} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
+                  </PosterThumb>
+                ) : (
+                  <div style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: 'var(--sec-bg-elevated)', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {selectedItem.cover_image_url ? (
+                      <img src={selectedItem.cover_image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : (
+                      <MapPin size={24} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
+                    )}
+                  </div>
+                )}
 
                 <div style={{ flex: 1, minWidth: 0, paddingRight: 40 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -722,13 +729,9 @@ export default function Map() {
                 className="sec-card"
                 style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16, borderRadius: 12, textDecoration: 'none' }}
               >
-                <div style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: 'var(--sec-bg-elevated)', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {ev.cover_image_url ? (
-                    <img src={ev.cover_image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
-                  )}
-                </div>
+                <PosterThumb src={ev.cover_image_url} alt="" width={48} radius={12}>
+                  <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
+                </PosterThumb>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <h4 style={{ fontWeight: 500, color: 'var(--sec-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.title}</h4>
                   <p style={{ fontSize: 13, color: 'var(--sec-text-muted)' }}>{ev.city} · {ev.date && format(parseISO(ev.date), 'EEE, MMM d')}</p>

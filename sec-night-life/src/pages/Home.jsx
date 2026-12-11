@@ -21,6 +21,7 @@ import AdminAccessBanner from '@/components/home/AdminAccessBanner';
 import PlatformAnnouncementBanner from '@/components/home/PlatformAnnouncementBanner';
 import SecLogo from '@/components/ui/SecLogo';
 import { getEventImage } from '@/lib/placeholders';
+import PosterFrame, { PosterThumb, FOLLOWING_POSTER_MAX_HEIGHT } from '@/components/media/PosterFrame';
 import { toast } from 'sonner';
 import { launchPaystackInline } from '@/lib/paystackInline';
 import { completePaystackCheckout } from '@/lib/completePaystackCheckout';
@@ -236,6 +237,40 @@ const PromoWithImpression = React.memo(function PromoWithImpression({ promotion,
     </div>
   );
 });
+
+function FollowingEventCard({ item }) {
+  const [ratio, setRatio] = useState(null);
+  const maxHeight = FOLLOWING_POSTER_MAX_HEIGHT;
+  return (
+    <Link
+      to={createPageUrl(`EventDetails?id=${item.event.id}`)}
+      className="sec-card"
+      style={{
+        width: ratio ? `min(220px, calc((${maxHeight}) * ${ratio}))` : 'min(64vw, 220px)',
+        maxWidth: 220,
+        padding: 12,
+        borderRadius: 14,
+        textDecoration: 'none',
+        flexShrink: 0,
+        scrollSnapAlign: 'start',
+      }}
+    >
+      {item.event.coverImageUrl ? (
+        <PosterFrame
+          src={item.event.coverImageUrl}
+          alt=""
+          maxHeight={maxHeight}
+          onRatio={setRatio}
+          style={{ borderRadius: 10, marginBottom: 8 }}
+        />
+      ) : null}
+      <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--sec-text-primary)' }}>{item.event.title}</div>
+      <div style={{ fontSize: 11, color: 'var(--sec-text-muted)', marginTop: 4 }}>
+        @{item.promoterUsername} · {item.event.venueName || item.event.city}
+      </div>
+    </Link>
+  );
+}
 
 function HomeSessionSkeleton() {
   return (
@@ -986,22 +1021,19 @@ export default function Home() {
                 </h2>
               </div>
             </div>
-            <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollbarWidth: 'none' }}>
+            <div
+              className="scrollbar-hide -mx-5 px-5 lg:mx-0 lg:px-0"
+              style={{
+                display: 'flex',
+                gap: 12,
+                overflowX: 'auto',
+                paddingBottom: 8,
+                alignItems: 'flex-start',
+                scrollSnapType: 'x mandatory',
+              }}
+            >
               {followedPromoterEvents.map((item) => (
-                <Link
-                  key={`${item.promoterId}-${item.event.id}`}
-                  to={createPageUrl(`EventDetails?id=${item.event.id}`)}
-                  className="sec-card"
-                  style={{ minWidth: 220, maxWidth: 240, padding: 12, borderRadius: 14, textDecoration: 'none', flexShrink: 0 }}
-                >
-                  {item.event.coverImageUrl ? (
-                    <img src={item.event.coverImageUrl} alt="" loading="lazy" style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 10, marginBottom: 8 }} />
-                  ) : null}
-                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--sec-text-primary)' }}>{item.event.title}</div>
-                  <div style={{ fontSize: 11, color: 'var(--sec-text-muted)', marginTop: 4 }}>
-                    @{item.promoterUsername} · {item.event.venueName || item.event.city}
-                  </div>
-                </Link>
+                <FollowingEventCard key={`${item.promoterId}-${item.event.id}`} item={item} />
               ))}
             </div>
           </section>
@@ -1022,7 +1054,14 @@ export default function Home() {
               </Link>
             </div>
             <div
-              style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 4 }}
+              style={{
+                display: 'flex',
+                gap: 14,
+                overflowX: 'auto',
+                paddingBottom: 4,
+                alignItems: 'flex-start',
+                scrollSnapType: 'x mandatory',
+              }}
               className="scrollbar-hide -mx-5 px-5 lg:mx-0 lg:px-0"
             >
               {featuredCards.map((event, i) => (
@@ -1030,7 +1069,7 @@ export default function Home() {
                   key={event.id}
                   initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: i * 0.07 }}
-                  style={{ flexShrink: 0, width: 288 }}
+                  style={{ flexShrink: 0, maxWidth: 'min(78vw, 280px)', scrollSnapAlign: 'start' }}
                 >
                   <FeaturedEventCard event={event} />
                 </motion.div>
@@ -1130,13 +1169,7 @@ export default function Home() {
                       to={event.href}
                       className="sec-list-row"
                     >
-                      <div className="sec-list-row__avatar-sq">
-                        <img
-                          src={getEventImage(event.cover_image_url)}
-                          alt=""
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      </div>
+                      <PosterThumb src={getEventImage(event.cover_image_url)} alt="" width={56} radius={8} />
                       <div className="sec-list-row__body">
                         <div className="sec-list-row__title">{event.title}</div>
                         <div className="sec-list-row__subtitle" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1248,9 +1281,7 @@ export default function Home() {
                       className="sec-card"
                       style={{ display: 'flex', gap: 12, padding: 14, textDecoration: 'none', color: 'inherit', alignItems: 'center' }}
                     >
-                      <div style={{ width: 88, height: 88, borderRadius: 12, overflow: 'hidden', flexShrink: 0, background: 'var(--sec-bg-hover)' }}>
-                        <img src={getEventImage(row.data.cover_image_url)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      </div>
+                      <PosterThumb src={getEventImage(row.data.cover_image_url)} alt="" width={72} radius={12} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <span className="sec-label">Event</span>
                         <div style={{ fontWeight: 600 }}>{row.data.title}</div>
@@ -1277,9 +1308,7 @@ export default function Home() {
                         borderColor: row.data.boosted ? 'var(--sec-accent-border)' : undefined,
                       }}
                     >
-                      <div style={{ width: 88, height: 88, borderRadius: 12, overflow: 'hidden', flexShrink: 0, background: 'var(--sec-bg-hover)' }}>
-                        <img src={getEventImage(row.data.cover_image_url)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      </div>
+                      <PosterThumb src={getEventImage(row.data.cover_image_url)} alt="" width={72} radius={12} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <span className="sec-label">{row.data.boosted ? 'Promoted event' : 'Hosted event'}</span>
                         <div style={{ fontWeight: 600 }}>{row.data.title}</div>
@@ -1294,7 +1323,7 @@ export default function Home() {
                   )}
                   {row.kind === 'venue' && (() => {
                     const { followed: _fol, ...venueRest } = row.data;
-                    return <VenueCard venue={venueRest} />;
+                    return <VenueCard venue={venueRest} compact />;
                   })()}
                 </motion.div>
               ))}
@@ -1400,7 +1429,7 @@ export default function Home() {
                 <BadgeCheck size={13} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
                 <span className="sec-label" style={{ display: 'inline' }}>Verified Venues</span>
               </div>
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 items-start">
                 {verifiedVenues.slice(0, 6).map(v => <VenueCard key={v.id} venue={v} />)}
               </div>
             </div>
@@ -1409,7 +1438,7 @@ export default function Home() {
           {otherVenues.length > 0 && (
             <div>
               <span className="sec-label" style={{ marginBottom: 12 }}>Other Venues</span>
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 items-start">
                 {otherVenues.slice(0, 6).map(v => <VenueCard key={v.id} venue={v} />)}
               </div>
             </div>

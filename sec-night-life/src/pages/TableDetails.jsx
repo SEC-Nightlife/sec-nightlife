@@ -19,6 +19,7 @@ import {
 import { format, parseISO, isToday, isTomorrow } from 'date-fns';
 import { motion } from 'framer-motion';
 import { getEventImage } from '@/lib/placeholders';
+import { PosterThumb } from '@/components/media/PosterFrame';
 import { isIdentityVerifiedUser } from '@/lib/identityVerification';
 import { toast } from 'sonner';
 
@@ -1661,19 +1662,9 @@ export default function TableDetails() {
             style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', textDecoration: 'none' }}
           >
             {/* Thumbnail */}
-            <div style={{
-              width: 56, height: 56, borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--sec-bg-elevated)', border: '1px solid var(--sec-border)',
-              overflow: 'hidden', flexShrink: 0,
-            }}>
-              {event.cover_image_url ? (
-                <img src={getEventImage(event.cover_image_url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-text-muted)' }} />
-                </div>
-              )}
-            </div>
+            <PosterThumb src={event.cover_image_url ? getEventImage(event.cover_image_url) : ''} alt="" width={56} radius={12}>
+              <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-text-muted)' }} />
+            </PosterThumb>
 
             {/* Info */}
             <div style={{ flex: 1, minWidth: 0 }}>

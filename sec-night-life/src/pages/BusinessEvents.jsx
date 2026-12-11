@@ -31,7 +31,8 @@ import { menuApiBase } from '@/lib/staffVenueApi';
 import { launchPaystackInline, loadPaystackScript } from '@/lib/paystackInline';
 import { completePaystackCheckout } from '@/lib/completePaystackCheckout';
 
-import { COVER_CROP_DIALOG_PROPS as EVENT_COVER_CROP_DIALOG_PROPS } from '@/lib/coverImageAspect';
+import { FIT_IMAGE_CROP_DIALOG_PROPS as EVENT_COVER_CROP_DIALOG_PROPS } from '@/lib/coverImageAspect';
+import PosterFrame, { PosterThumb } from '@/components/media/PosterFrame';
 
 function isoToDatetimeLocal(iso) {
   if (!iso) return '';
@@ -779,7 +780,7 @@ export default function BusinessEvents() {
             <div key={evt.id} className="sec-biz-list-card">
               <div className="sec-biz-list-card__head">
                 {evt.cover_image_url ? (
-                  <img src={evt.cover_image_url} alt="" className="sec-biz-list-card__thumb" />
+                  <PosterThumb src={evt.cover_image_url} alt="" width={56} radius={10} />
                 ) : (
                   <div className="sec-biz-list-card__thumb-placeholder">
                     <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--sec-accent)', lineHeight: 1 }}>
@@ -1770,12 +1771,13 @@ export default function BusinessEvents() {
             <div>
               <Label className="text-gray-400 text-sm">Cover image</Label>
               {form.cover_image_url ? (
-                <img
-                  src={form.cover_image_url}
-                  alt=""
-                  className="mt-2 max-h-36 rounded-lg border object-contain"
-                  style={{ borderColor: 'var(--sec-border)' }}
-                />
+                <div className="mt-2" style={{ width: 200, maxWidth: '100%' }}>
+                  <PosterFrame
+                    src={form.cover_image_url}
+                    alt=""
+                    style={{ borderRadius: 12, border: '1px solid var(--sec-border)' }}
+                  />
+                </div>
               ) : null}
               <Input
                 type="file"
@@ -1785,7 +1787,9 @@ export default function BusinessEvents() {
                 style={{ backgroundColor: 'var(--sec-bg-elevated)', borderColor: 'var(--sec-border)' }}
                 onChange={coverCrop.handleInputChange}
               />
-              <p className="text-xs text-gray-500 mt-1">Upload a file (required to publish).</p>
+              <p className="text-xs text-gray-500 mt-1">
+                Upload the full poster. It is shown whole on Home and the event page.
+              </p>
             </div>
             <div>
               <Label className="text-gray-400 text-sm">Assign promoters</Label>

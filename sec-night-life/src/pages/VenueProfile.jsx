@@ -33,6 +33,8 @@ import ReportDialog from '@/components/moderation/ReportDialog';
 import { useActiveVenueOptional } from '@/context/ActiveVenueContext';
 import { instagramHandle, instagramProfileUrl, openExternalUrl, websiteHref } from '@/lib/externalLinks';
 import { isEventEnded } from '@/lib/eventLifecycle';
+import { useVenueCoverMode } from '@/components/media/useVenueCoverMode';
+import { PosterThumb } from '@/components/media/PosterFrame';
 import { useMoney } from '@/hooks/useMoney';
 import { formatZar } from '@/lib/money';
 
@@ -78,15 +80,9 @@ function VenueEventList({ events, showAttendance = false }) {
             to={createPageUrl(`EventDetails?id=${event.id}`)}
             className="flex items-center gap-4 p-3 glass-card rounded-xl hover:bg-white/5 transition-colors"
           >
-            <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-[var(--sec-accent)]/20 to-[var(--sec-accent)]/20 flex-shrink-0 overflow-hidden">
-              {event.cover_image_url ? (
-                <img src={event.cover_image_url} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <Calendar className="w-6 h-6 text-[var(--sec-accent)]" />
-                </div>
-              )}
-            </div>
+            <PosterThumb src={event.cover_image_url} alt="" width={56} radius={12}>
+              <Calendar className="w-6 h-6 text-[var(--sec-accent)]" />
+            </PosterThumb>
             <div className="flex-1 min-w-0">
               <h4 className="font-semibold">{event.title}</h4>
               <div className="flex items-center gap-3 mt-1 text-sm text-gray-400 flex-wrap">
@@ -179,6 +175,8 @@ export default function VenueProfile() {
   });
 
   const resolvedVenueId = venue?.id ?? venueIdFromUrl ?? null;
+  const { mode: coverMode, onLoad: onCoverLoad, ref: coverRef } = useVenueCoverMode(venue?.cover_image_url);
+  const posterCover = coverMode === 'poster';
 
   const { data: followStatus } = useQuery({
     queryKey: ['venue-follow-status', resolvedVenueId, currentUser?.id],
@@ -338,13 +336,40 @@ export default function VenueProfile() {
         venueName={venue.name}
       />
 
-      <div className="relative w-full aspect-video">
+      <div className={posterCover ? 'relative w-full' : 'relative w-full aspect-video'}>
         {venue.cover_image_url ? (
-          <img src={venue.cover_image_url} alt={venue.name} className="w-full h-full object-cover" />
+          posterCover ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '72px 16px 8px' }}>
+              <img
+                ref={coverRef}
+                src={venue.cover_image_url}
+                alt={venue.name}
+                onLoad={onCoverLoad}
+                style={{
+                  display: 'block',
+                  width: 'auto',
+                  height: 'auto',
+                  maxWidth: 'min(440px, 100%)',
+                  maxHeight: '70vh',
+                  borderRadius: 16,
+                }}
+              />
+            </div>
+          ) : (
+            <img
+              ref={coverRef}
+              src={venue.cover_image_url}
+              alt={venue.name}
+              onLoad={onCoverLoad}
+              className={`w-full h-full ${coverMode === 'landscape-fit' ? 'object-contain' : 'object-cover'}`}
+            />
+          )
         ) : (
           <div className="w-full h-full bg-[var(--sec-gradient-silver)]" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0B] via-transparent to-transparent" />
+        {posterCover ? null : (
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0B] via-transparent to-transparent" />
+        )}
 
         <div className="absolute top-0 left-0 right-0 flex items-center justify-between p-4">
           <button
@@ -366,7 +391,7 @@ export default function VenueProfile() {
           </div>
         </div>
 
-        {venue.logo_url && (
+        {venue.logo_url && !posterCover && (
           <div className="absolute bottom-4 left-4 w-20 h-20 rounded-2xl overflow-hidden border-4 border-[#0A0A0B]">
             <img src={venue.logo_url} alt="" className="w-full h-full object-cover" />
           </div>
@@ -377,6 +402,9 @@ export default function VenueProfile() {
         <div className="flex items-start justify-between pt-2">
           <div>
             <div className="flex items-center gap-2">
+              {posterCover && venue.logo_url ? (
+                <img src={venue.logo_url} alt="" className="w-10 h-10 rounded-xl object-cover border border-[#262629]" />
+              ) : null}
               <h1 className="text-2xl font-bold">{venue.name}</h1>
               {venue.is_verified && (
                 <div className="w-6 h-6 rounded-full bg-[var(--sec-warning)] flex items-center justify-center">

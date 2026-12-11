@@ -296,32 +296,40 @@ export default function EventDetails() {
   return (
     <div className="pb-24 lg:pb-8" style={{ minHeight: '100vh', backgroundColor: 'var(--sec-bg-base)' }}>
 
-      {/* ── Hero image ── */}
-      <div style={{ position: 'relative', height: 300 }}>
-        {event.cover_image_url ? (
-          <img
-            src={event.cover_image_url}
-            alt={event.title}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
-        ) : (
-          <div style={{
-            width: '100%', height: '100%',
-            background: 'linear-gradient(135deg, #141414 0%, #0A0A0A 100%)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Calendar size={48} strokeWidth={1} style={{ color: 'var(--sec-border-strong)' }} />
-          </div>
-        )}
-        {/* Overlay */}
+      {/* ── Poster ── */}
+      <div style={{ position: 'relative' }}>
         <div style={{
-          position: 'absolute', inset: 0,
-          background: 'linear-gradient(to top, var(--sec-bg-base) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.25) 100%)',
-        }} />
+          position: 'relative', zIndex: 1,
+          display: 'flex', justifyContent: 'center',
+          padding: event.cover_image_url ? '64px 16px 8px' : '72px 20px 24px',
+        }}>
+          {event.cover_image_url ? (
+            <img
+              src={event.cover_image_url}
+              alt={event.title}
+              style={{
+                display: 'block',
+                width: 'auto',
+                height: 'auto',
+                maxWidth: 'min(440px, 100%)',
+                maxHeight: '70vh',
+                borderRadius: 16,
+                boxShadow: '0 16px 48px rgba(0,0,0,0.45)',
+              }}
+            />
+          ) : (
+            <div style={{
+              width: 'min(440px, 100%)', height: 180,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Calendar size={48} strokeWidth={1} style={{ color: 'var(--sec-border-strong)' }} />
+            </div>
+          )}
+        </div>
 
-        {/* Top controls */}
+        {/* Top controls sit over the page, above the poster */}
         <div style={{
-          position: 'absolute', top: 0, left: 0, right: 0,
+          position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2,
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           padding: '12px 16px',
         }}>
@@ -389,24 +397,10 @@ export default function EventDetails() {
             )}
           </div>
         </div>
-
-        {/* Age badge */}
-        {event.age_limit && (
-          <div style={{
-            position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)',
-            padding: '4px 14px', borderRadius: 'var(--radius-pill)',
-            backgroundColor: 'rgba(0,0,0,0.60)', backdropFilter: 'blur(8px)',
-            border: '1px solid rgba(255,255,255,0.10)',
-          }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--sec-text-primary)' }}>
-              {event.age_limit}+
-            </span>
-          </div>
-        )}
       </div>
 
       {/* ── Content ── */}
-      <div style={{ maxWidth: 960, margin: '-24px auto 0', padding: '0 20px', position: 'relative' }}>
+      <div style={{ maxWidth: 960, margin: '0 auto', padding: '20px 20px 0', position: 'relative' }}>
 
         {/* Title + venue */}
         <div style={{ marginBottom: 20 }}>
@@ -430,9 +424,14 @@ export default function EventDetails() {
               </Link>
             </div>
           ) : null}
-          <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 8, letterSpacing: '-0.02em', color: 'var(--sec-text-primary)' }}>
-            {event.title}
-          </h1>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
+            <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--sec-text-primary)', margin: 0 }}>
+              {event.title}
+            </h1>
+            {event.age_limit ? (
+              <span className="sec-badge" style={{ flexShrink: 0 }}>{event.age_limit}+</span>
+            ) : null}
+          </div>
           {venue && (
             <Link
               to={createPageUrl(`VenueProfile?id=${venue.id}`)}

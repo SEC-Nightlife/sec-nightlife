@@ -10,6 +10,7 @@ import { Calendar, Search, MapPin, Clock, Users, SlidersHorizontal, Sparkles, Ti
 import { format, parseISO, isToday, isTomorrow, addDays, startOfWeek, eachDayOfInterval } from 'date-fns';
 import { motion } from 'framer-motion';
 import { getEventImage } from '@/lib/placeholders';
+import PosterFrame, { GRID_POSTER_MAX_HEIGHT, posterSlotWidth } from '@/components/media/PosterFrame';
 import { useContentCities, mergeCityLabels } from '@/hooks/useContentCities';
 import { useFeedScopeParams } from '@/hooks/useFeedScope';
 import FeedScopeToggle from '@/components/location/FeedScopeToggle';
@@ -355,7 +356,7 @@ export default function Events() {
                 Saved from event details — they stay listed here while published
               </span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14, alignItems: 'start' }}>
               {interestedEventRows.map((event, index) => (
                 <motion.div key={event.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05 }}>
                   <EventCard event={event} />
@@ -380,7 +381,7 @@ export default function Events() {
                 <h2 style={{ fontSize: 18, fontWeight: 600, color: 'var(--sec-text-primary)' }}>Recommended for You</h2>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14, alignItems: 'start' }}>
               {recommendedEvents.map((event, index) => (
                 <motion.div key={event.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05 }}>
                   <EventCard event={event} />
@@ -443,7 +444,7 @@ function EventSection({ title, events, accent }) {
           See all <ChevronRight size={13} strokeWidth={2} />
         </Link>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14, alignItems: 'start' }}>
         {events.map((event, index) => (
           <motion.div key={event.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05 }}>
             <EventCard event={event} />
@@ -458,6 +459,8 @@ function EventSection({ title, events, accent }) {
 /* ── Individual event grid card ── */
 function EventCard({ event }) {
   const money = useMoney();
+  const [ratio, setRatio] = useState(null);
+  const posterMaxHeight = GRID_POSTER_MAX_HEIGHT;
   const getDateLabel = () => {
     if (!event.date) return '';
     const date = parseISO(event.date);
@@ -482,40 +485,36 @@ function EventCard({ event }) {
           : createPageUrl(`EventDetails?id=${event.id}`)
       }
       className="sec-card"
-      style={{ overflow: 'hidden', display: 'block', textDecoration: 'none' }}
+      style={{
+        overflow: 'hidden',
+        display: 'block',
+        textDecoration: 'none',
+        width: posterSlotWidth(ratio, posterMaxHeight),
+        maxWidth: '100%',
+      }}
     >
-      {/* Image */}
-      <div style={{ position: 'relative', height: 150 }}>
-        <img
-          src={getEventImage(event.cover_image_url)}
-          alt={event.title}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-        <div className="sec-overlay" style={{ position: 'absolute', inset: 0 }} />
-        {event.age_limit && (
-          <span
-            className="sec-badge"
-            style={{
-              position: 'absolute', top: 10, right: 10,
-              backgroundColor: 'rgba(0,0,0,0.65)',
-              backdropFilter: 'blur(6px)',
-              color: 'var(--sec-text-secondary)',
-              borderRadius: 'var(--radius-pill)',
-            }}
-          >
-            {event.age_limit}+
-          </span>
-        )}
-      </div>
+      <PosterFrame
+        src={getEventImage(event.cover_image_url)}
+        alt={event.title}
+        maxHeight={posterMaxHeight}
+        onRatio={setRatio}
+        style={{ borderRadius: 0 }}
+      />
 
       {/* Metadata */}
       <div style={{ padding: '14px 16px 16px' }}>
-        <h3 style={{
-          fontSize: 14, fontWeight: 600, marginBottom: 10, color: 'var(--sec-text-primary)',
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '-0.01em',
-        }}>
-          {event.title}
-        </h3>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+          <h3 style={{
+            fontSize: 14, fontWeight: 600, color: 'var(--sec-text-primary)',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '-0.01em',
+            minWidth: 0,
+          }}>
+            {event.title}
+          </h3>
+          {event.age_limit ? (
+            <span className="sec-badge" style={{ flexShrink: 0 }}>{event.age_limit}+</span>
+          ) : null}
+        </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12, color: 'var(--sec-text-muted)' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

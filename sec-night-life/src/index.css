@@ -820,8 +820,17 @@
     position: relative;
   }
 
+  .venue-card__image--poster {
+    height: auto;
+  }
+
 .venue-card__image-media {
   object-fit: cover !important;
+  object-position: center;
+}
+
+.venue-card__image-media--contain {
+  object-fit: contain !important;
   object-position: center;
 }
 

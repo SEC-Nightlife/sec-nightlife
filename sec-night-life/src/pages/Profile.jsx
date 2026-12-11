@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { dataService } from '@/services/dataService';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, apiDelete } from '@/api/client';
+import { PosterThumb } from '@/components/media/PosterFrame';
 import {
   Settings,
   MapPin,
@@ -913,15 +914,9 @@ export default function Profile() {
                           to={createPageUrl(`EventDetails?id=${event.id}`)}
                           className="flex items-center gap-3 p-3 rounded-xl bg-[#0A0A0B] hover:bg-white/5 transition-colors"
                         >
-                            <div style={{ width: 48, height: 48, borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
-                            {event.cover_image_url ? (
-                              <img src={event.cover_image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            ) : (
-                              <div style={{ width: '100%', height: '100%', backgroundColor: 'var(--sec-bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
-                              </div>
-                            )}
-                          </div>
+                            <PosterThumb src={event.cover_image_url} alt="" width={48} radius={8}>
+                              <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
+                            </PosterThumb>
                           <div className="flex-1 min-w-0">
                             <p className="font-medium truncate">{event.title}</p>
                             <p className="text-xs text-gray-500">{event.date && format(parseISO(event.date), 'MMM d')}</p>
@@ -1023,15 +1018,9 @@ export default function Profile() {
                       to={createPageUrl(`EventDetails?id=${event.id}`)}
                       className="flex items-center gap-3 p-3 rounded-xl bg-[#0A0A0B] hover:bg-white/5 transition-colors"
                     >
-                            <div style={{ width: 48, height: 48, borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
-                            {event.cover_image_url ? (
-                              <img src={event.cover_image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            ) : (
-                              <div style={{ width: '100%', height: '100%', backgroundColor: 'var(--sec-bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
-                          </div>
-                        )}
-                      </div>
+                            <PosterThumb src={event.cover_image_url} alt="" width={48} radius={8}>
+                              <Calendar size={20} strokeWidth={1.5} style={{ color: 'var(--sec-accent)' }} />
+                            </PosterThumb>
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{event.title}</p>
                         <p className="text-xs text-gray-500">{event.date && format(parseISO(event.date), 'MMM d')}</p>

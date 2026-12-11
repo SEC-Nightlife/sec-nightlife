@@ -3,10 +3,20 @@ import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { MapPin, Star, Check } from 'lucide-react';
 import { getVenueImage, NIGHTLIFE_PLACEHOLDERS } from '@/lib/placeholders';
+import VenueCoverFrame from '@/components/media/VenueCoverFrame';
 
-export default function VenueCard({ venue }) {
+const DISCOVER_POSTER_MAX = 220;
+
+function compactVenueWidth(metrics) {
+  if (!metrics?.ratio) return `min(100%, ${DISCOVER_POSTER_MAX}px)`;
+  const ratio = metrics.mode === 'poster' ? metrics.ratio : 16 / 9;
+  return `min(100%, calc(${DISCOVER_POSTER_MAX}px * ${ratio}))`;
+}
+
+export default function VenueCard({ venue, compact = false }) {
   const [mounted, setMounted] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [metrics, setMetrics] = useState(null);
   useEffect(() => { setMounted(true); }, []);
   if (!mounted || !venue?.id) return null;
 
@@ -17,32 +27,28 @@ export default function VenueCard({ venue }) {
   const imgSrc = imgError ? NIGHTLIFE_PLACEHOLDERS.venue : getVenueImage(venue.cover_image_url, venue.venue_type);
 
   return (
-    <Link to={createPageUrl(`VenueProfile?id=${venue.id}`)} style={{ display: 'block', textDecoration: 'none' }}>
+    <Link
+      to={createPageUrl(`VenueProfile?id=${venue.id}`)}
+      style={{
+        display: 'block',
+        textDecoration: 'none',
+        width: compact ? compactVenueWidth(metrics) : undefined,
+        maxWidth: '100%',
+      }}
+    >
       <div
         style={{ transition: 'transform var(--transition-base)' }}
         onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
         onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; }}
       >
-        {/* Image container */}
-        <div className="venue-card__image">
-          <img
-            src={imgSrc}
-            alt={venue.name}
-            onError={() => setImgError(true)}
-            className="venue-card__image-media"
-            style={{
-              width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center',
-              transition: 'transform 0.35s ease', display: 'block',
-            }}
-            loading="lazy"
-          />
-
-          {/* Bottom scrim for legibility */}
-          <div style={{
-            position: 'absolute', inset: 0,
-            background: 'linear-gradient(to top, rgba(0,0,0,0.55) 0%, transparent 55%)',
-          }} />
-
+        <VenueCoverFrame
+          src={imgSrc}
+          alt={venue.name}
+          onError={() => setImgError(true)}
+          scrim
+          compact={compact}
+          onMetrics={setMetrics}
+        >
           {/* Verified badge — top-right, glass pill */}
           {venue.is_verified && (
             <div style={{
@@ -74,7 +80,7 @@ export default function VenueCard({ venue }) {
               <img src={venue.logo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
             </div>
           )}
-        </div>
+        </VenueCoverFrame>
 
         {/* Metadata */}
         <div>
