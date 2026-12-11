@@ -176,7 +176,7 @@ export default function VenueProfile() {
 
   const resolvedVenueId = venue?.id ?? venueIdFromUrl ?? null;
   const { mode: coverMode, onLoad: onCoverLoad, ref: coverRef } = useVenueCoverMode(venue?.cover_image_url);
-  const posterCover = coverMode === 'poster';
+  const posterCover = coverMode === 'poster' || coverMode === 'landscape-fit';
 
   const { data: followStatus } = useQuery({
     queryKey: ['venue-follow-status', resolvedVenueId, currentUser?.id],
@@ -361,7 +361,7 @@ export default function VenueProfile() {
               src={venue.cover_image_url}
               alt={venue.name}
               onLoad={onCoverLoad}
-              className={`w-full h-full ${coverMode === 'landscape-fit' ? 'object-contain' : 'object-cover'}`}
+              className="w-full h-full object-cover"
             />
           )
         ) : (

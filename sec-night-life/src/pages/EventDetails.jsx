@@ -286,12 +286,16 @@ export default function EventDetails() {
 
   const totalSpotsRemaining = tableTiers.reduce((sum, t) => sum + Number(t.totalSpotsRemaining || 0), 0);
 
-  const venueLine =
-    [event.venue_address, event.venue_suburb, event.venue_city || venue?.city]
-      .filter(Boolean)
-      .join(', ') || event.city || venue?.city || 'TBA';
-
-  const mapQuery = event.venue_address || venue?.address || venueLine;
+  const eventPlace = [
+    event.location_address,
+    event.location_suburb,
+    event.location_city,
+    event.location_province,
+  ].filter(Boolean);
+  const venueLine = eventPlace.join(', ') || event.city || venue?.city || 'TBA';
+  const mapQuery = event.location_address
+    ? eventPlace.join(', ')
+    : (event.venue_address || venue?.address || event.location_city || event.city || venue?.city || '');
 
   return (
     <div className="pb-24 lg:pb-8" style={{ minHeight: '100vh', backgroundColor: 'var(--sec-bg-base)' }}>
@@ -469,11 +473,13 @@ export default function EventDetails() {
               { icon: Calendar, label: 'Date', value: getDateLabel() },
               { icon: Clock, label: 'Time', value: event.start_time || 'TBA' },
               { icon: MapPin, label: 'Location', value: venueLine },
-              {
-                icon: Users,
-                label: eventEnded ? 'Attended' : 'Going',
-                value: `${event.attendee_count ?? event.stats?.going_count ?? event.total_attending ?? 0} people`,
-              },
+              ...(event.can_manage_event
+                ? [{
+                    icon: Users,
+                    label: eventEnded ? 'Attended' : 'Going',
+                    value: `${event.attendee_count ?? event.stats?.going_count ?? event.total_attending ?? 0} people`,
+                  }]
+                : []),
             ].map(({ icon: Icon, label, value }) => (
               <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{
@@ -485,7 +491,13 @@ export default function EventDetails() {
                 </div>
                 <div>
                   <p style={{ fontSize: 11, color: 'var(--sec-text-muted)', marginBottom: 2, fontWeight: 500 }}>{label}</p>
-                  <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--sec-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 100 }}>{value}</p>
+                  <p style={{
+                    fontSize: 13, fontWeight: 600, color: 'var(--sec-text-primary)',
+                    overflow: label === 'Location' ? 'visible' : 'hidden',
+                    textOverflow: label === 'Location' ? 'clip' : 'ellipsis',
+                    whiteSpace: label === 'Location' ? 'normal' : 'nowrap',
+                    maxWidth: label === 'Location' ? 180 : 100,
+                  }}>{value}</p>
                 </div>
               </div>
             ))}
@@ -496,10 +508,12 @@ export default function EventDetails() {
           <div className="sec-card" style={{ padding: 16, marginBottom: 20 }}>
             <h2 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--sec-text-primary)' }}>Tables & attendance</h2>
             <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--sec-text-muted)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <span>Going</span>
-                <span style={{ color: 'var(--sec-text-primary)', fontWeight: 600 }}>{event.stats.going_count ?? 0}</span>
-              </div>
+              {event.can_manage_event ? (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span>Going</span>
+                  <span style={{ color: 'var(--sec-text-primary)', fontWeight: 600 }}>{event.stats.going_count ?? 0}</span>
+                </div>
+              ) : null}
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <span>Hosted tables (all)</span>
                 <span style={{ color: 'var(--sec-text-primary)', fontWeight: 600 }}>{event.stats.hosted_tables}</span>
@@ -705,11 +719,15 @@ export default function EventDetails() {
                     <p style={{ fontWeight: 700, fontSize: 16, color: 'var(--sec-text-primary)', letterSpacing: '-0.01em' }}>
                       {money.format(tier.price)}
                     </p>
-                    {tier.quantity && (
-                      <p style={{ fontSize: 11, color: 'var(--sec-text-muted)' }}>
-                        {tier.quantity - (tier.sold || 0)} left
+                    {tier.sold_out || (tier.quantity != null && Number(tier.quantity) - (Number(tier.sold) || 0) <= 0) ? (
+                      <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', color: '#f87171' }}>
+                        SOLD OUT
                       </p>
-                    )}
+                    ) : event.can_manage_event && tier.quantity != null ? (
+                      <p style={{ fontSize: 11, color: 'var(--sec-text-muted)' }}>
+                        {Math.max(0, Number(tier.quantity) - (Number(tier.sold) || 0))} left
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -844,7 +862,7 @@ export default function EventDetails() {
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--sec-text-primary)', marginBottom: 2 }}>{dirs.primary.label}</p>
-                  <p style={{ fontSize: 12, color: 'var(--sec-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <p style={{ fontSize: 12, color: 'var(--sec-text-muted)', whiteSpace: 'normal' }}>
                     {venueLine}
                   </p>
                 </div>

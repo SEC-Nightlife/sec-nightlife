@@ -6,8 +6,7 @@ const COMPACT_MAX_HEIGHT = 220;
 /**
  * Home venue image.
  * Near-16:9 covers keep the filled landscape card.
- * Other wide photos stay in that same card, shown in full.
- * Portrait and square artwork uses the file's own ratio.
+ * Every other photo uses the file's own ratio so the card has no empty bands.
  * Compact (Discover) caps the artwork so a poster is not a full-width banner.
  */
 export default function VenueCoverFrame({
@@ -21,15 +20,14 @@ export default function VenueCoverFrame({
   onMetrics,
 }) {
   const { mode, onLoad, ratio, ref } = useVenueCoverMode(src);
-  const poster = mode === 'poster';
-  const contain = mode === 'landscape-fit';
+  const fit = mode === 'poster' || mode === 'landscape-fit';
 
   React.useEffect(() => {
     onMetrics?.({ mode, ratio });
   }, [onMetrics, mode, ratio]);
 
   const frameStyle = {};
-  if (poster && ratio) {
+  if (fit && ratio) {
     frameStyle.aspectRatio = String(ratio);
     frameStyle.width = compact ? `min(100%, calc(${COMPACT_MAX_HEIGHT}px * ${ratio}))` : '100%';
     if (compact) frameStyle.maxHeight = COMPACT_MAX_HEIGHT;
@@ -41,7 +39,7 @@ export default function VenueCoverFrame({
 
   return (
     <div
-      className={`venue-card__image${poster ? ' venue-card__image--poster' : ''} ${className}`.trim()}
+      className={`venue-card__image${fit ? ' venue-card__image--poster' : ''} ${className}`.trim()}
       style={frameStyle}
     >
       {src ? (
@@ -51,12 +49,12 @@ export default function VenueCoverFrame({
           alt={alt}
           onLoad={onLoad}
           onError={onError}
-          className={`venue-card__image-media${contain ? ' venue-card__image-media--contain' : ''}`}
+          className="venue-card__image-media"
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
           loading="lazy"
         />
       ) : null}
-      {scrim && !poster ? (
+      {scrim && !fit ? (
         <div
           style={{
             position: 'absolute',

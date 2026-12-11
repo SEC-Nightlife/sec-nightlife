@@ -533,6 +533,20 @@ async function computeEventStats(eventId, hostingRaw, opts = {}) {
   };
 }
 
+function ticketTiersForViewer(tiers, canManage) {
+  const list = Array.isArray(tiers) ? tiers : [];
+  return list.map((tier) => {
+    if (!tier || typeof tier !== 'object') return tier;
+    const quantity = Number(tier.quantity);
+    const sold = Number(tier.sold) || 0;
+    const remaining = Number.isFinite(quantity) ? Math.max(0, quantity - sold) : 0;
+    const soldOut = !Number.isFinite(quantity) || quantity <= 0 || remaining <= 0;
+    if (canManage) return { ...tier, sold_out: soldOut };
+    const { quantity: _quantity, sold: _sold, ...rest } = tier;
+    return { ...rest, sold_out: soldOut, purchase_limit: Math.min(remaining, 10) };
+  });
+}
+
 function mapEventDetail(event, stats = null) {
   const v = event.venue;
   const resolvedLocationCity = event.locationCity || event.city || v?.city || null;
@@ -1426,9 +1440,19 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     const payload = mapEventDetail(event, stats);
     const counts = attendance.get(event.id) || {};
     payload.ended = ended;
-    payload.attendee_count = counts.attendee_count ?? stats?.going_count ?? 0;
-    payload.tickets_sold = counts.tickets_sold ?? 0;
-    payload.admitted_count = counts.admitted_count ?? 0;
+    payload.can_manage_event = Boolean(canManageEvents);
+    payload.ticket_tiers = ticketTiersForViewer(payload.ticket_tiers, Boolean(canManageEvents));
+    if (canManageEvents) {
+      payload.attendee_count = counts.attendee_count ?? stats?.going_count ?? 0;
+      payload.tickets_sold = counts.tickets_sold ?? 0;
+      payload.admitted_count = counts.admitted_count ?? 0;
+    } else {
+      payload.attendee_count = undefined;
+      payload.tickets_sold = undefined;
+      payload.admitted_count = undefined;
+      payload.total_attending = undefined;
+      if (payload.stats) payload.stats = { ...payload.stats, going_count: undefined };
+    }
     if (req.userId) {
       try {
         payload.my_ticket_counts = await countUserEventTicketsByTier(prisma, {

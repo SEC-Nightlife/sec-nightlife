@@ -16,7 +16,7 @@ import { getStoredPromoterRef } from '@/utils';
 import { menuSelectionTotal, menuSelectionToPayload } from '@/components/menu/MenuPicker';
 import VenueMenuBrowser from '@/components/menu/VenueMenuBrowser';
 import MenuCheckoutLines from '@/components/checkout/MenuCheckoutLines';
-import { maxTicketQuantity, ownedCountForTier, parseMaxPerUser } from '@/lib/ticketTierLimits';
+import { maxTicketQuantity, ownedCountForTier, parseMaxPerUser, tierIsSoldOut } from '@/lib/ticketTierLimits';
 import { ticketTierAllowsMenuAddons } from '@/lib/ticketMenuAddons';
 import { SERVICE_FEE_LABEL, serviceFeeForSubtotal, totalWithServiceFee } from '@/lib/serviceFee';
 import { useMoney } from '@/hooks/useMoney';
@@ -40,9 +40,8 @@ export default function TicketPurchaseButton({ event }) {
   const [paymentComplete, setPaymentComplete] = useState(false);
 
   const venueId = event.venue_id;
-  const availableTickets = event.ticket_tiers?.filter(t =>
-    (t.quantity - (t.sold || 0)) > 0
-  ) || [];
+  const ticketTiers = event.ticket_tiers || [];
+  const availableTickets = ticketTiers.filter((t) => !tierIsSoldOut(t));
   const selectedTierData = event.ticket_tiers?.find(t => t.name === selectedTier);
   const menuEnabled = ticketTierAllowsMenuAddons(selectedTierData, event);
 
@@ -201,12 +200,12 @@ export default function TicketPurchaseButton({ event }) {
   }
 
   function formatTierLabel(tier) {
-    const left = tier.quantity - (tier.sold || 0);
     const category = tier.category ? ` (${tier.category})` : '';
     const priceLabel = Number(tier.price) <= 0 ? 'Free' : money.format(tier.price);
+    if (tierIsSoldOut(tier)) return `${tier.name}${category} — ${priceLabel} — SOLD OUT`;
     const cap = parseMaxPerUser(tier);
     const capNote = cap != null ? ` · max ${cap}/person` : '';
-    return `${tier.name}${category} — ${priceLabel} (${left} left${capNote})`;
+    return `${tier.name}${category} — ${priceLabel}${capNote}`;
   }
 
   const hasOnlyFreeTiers =
@@ -244,7 +243,7 @@ export default function TicketPurchaseButton({ event }) {
               <p className="font-semibold" style={{ color: 'var(--sec-text-primary)' }}>{event.title}</p>
             </div>
 
-            {availableTickets.length === 0 ? (
+            {ticketTiers.length === 0 ? (
               <div
                 className="p-4 rounded-xl text-sm"
                 style={{
@@ -271,8 +270,8 @@ export default function TicketPurchaseButton({ event }) {
                       <SelectValue placeholder="Select ticket type" />
                     </SelectTrigger>
                     <SelectContent position="popper" className={selectContentClass}>
-                      {availableTickets.map((tier) => (
-                        <SelectItem key={tier.name} value={tier.name} className={selectItemClass}>
+                      {ticketTiers.map((tier) => (
+                        <SelectItem key={tier.name} value={tier.name} disabled={tierIsSoldOut(tier)} className={selectItemClass}>
                           {formatTierLabel(tier)}
                         </SelectItem>
                       ))}

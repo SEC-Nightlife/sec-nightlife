@@ -9,7 +9,7 @@ const DISCOVER_POSTER_MAX = 220;
 
 function compactVenueWidth(metrics) {
   if (!metrics?.ratio) return `min(100%, ${DISCOVER_POSTER_MAX}px)`;
-  const ratio = metrics.mode === 'poster' ? metrics.ratio : 16 / 9;
+  const ratio = metrics.mode === 'poster' || metrics.mode === 'landscape-fit' ? metrics.ratio : 16 / 9;
   return `min(100%, calc(${DISCOVER_POSTER_MAX}px * ${ratio}))`;
 }
 

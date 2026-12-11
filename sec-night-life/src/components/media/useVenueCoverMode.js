@@ -13,7 +13,7 @@ export function venueCoverMode(ratio) {
   return 'landscape-fit';
 }
 
-/** legacy: filled 16:9. landscape-fit: same 16:9 card, full image. poster: the file's own ratio. */
+/** legacy: filled 16:9. poster and landscape-fit: the file's own ratio, no side bands. */
 export function useVenueCoverMode(src) {
   const [ratio, setRatio] = useState(null);
   const srcRef = useRef(src);

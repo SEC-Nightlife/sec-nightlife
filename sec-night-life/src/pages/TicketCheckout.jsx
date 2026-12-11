@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, Ticket } from 'lucide-react';
 import { toast } from 'sonner';
-import { maxTicketQuantity, ownedCountForTier, parseMaxPerUser } from '@/lib/ticketTierLimits';
+import { maxTicketQuantity, ownedCountForTier, parseMaxPerUser, tierIsSoldOut } from '@/lib/ticketTierLimits';
 import { menuSelectionTotal, menuSelectionToPayload } from '@/components/menu/MenuPicker';
 import VenueMenuBrowser from '@/components/menu/VenueMenuBrowser';
 import MenuCheckoutLines from '@/components/checkout/MenuCheckoutLines';
@@ -58,8 +58,8 @@ export default function TicketCheckout() {
     });
   }, [quantity]);
 
-  const availableTickets =
-    event?.ticket_tiers?.filter((t) => (t.quantity - (t.sold || 0)) > 0) || [];
+  const ticketTiers = event?.ticket_tiers || [];
+  const availableTickets = ticketTiers.filter((t) => !tierIsSoldOut(t));
   const selectedTierData = event?.ticket_tiers?.find((t) => t.name === selectedTier);
   const ownedCount = ownedCountForTier(event, selectedTier);
   const maxPerUser = parseMaxPerUser(selectedTierData);
@@ -244,13 +244,14 @@ export default function TicketCheckout() {
               <SelectValue placeholder="Select a ticket" />
             </SelectTrigger>
             <SelectContent className={selectContentClass}>
-              {availableTickets.map((tier) => {
-                const left = tier.quantity - (tier.sold || 0);
+              {ticketTiers.map((tier) => {
+                const soldOut = tierIsSoldOut(tier);
                 const cap = parseMaxPerUser(tier);
-                const capNote = cap != null ? ` · max ${cap}/person` : '';
+                const capNote = !soldOut && cap != null ? ` · max ${cap}/person` : '';
+                const priceLabel = Number(tier.price) <= 0 ? 'Free' : money.format(tier.price);
                 return (
-                  <SelectItem key={tier.name} value={tier.name} className={selectItemClass}>
-                    {tier.name} — {Number(tier.price) <= 0 ? 'Free' : money.format(tier.price)} ({left} left{capNote})
+                  <SelectItem key={tier.name} value={tier.name} disabled={soldOut} className={selectItemClass}>
+                    {tier.name} — {priceLabel}{soldOut ? ' — SOLD OUT' : capNote}
                   </SelectItem>
                 );
               })}

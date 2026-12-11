@@ -834,7 +834,7 @@ export default function VenueOnboarding() {
   const visibleSteps = isStaffEdit ? steps.filter((s) => s.number <= 3) : steps;
 
   const canProceed = () => {
-    if (step === 1) return formData.name && formData.venue_type && formData.country_code && formData.city;
+    if (step === 1) return formData.name?.trim() && formData.venue_type && formData.country_code && formData.city?.trim();
     if (step === 2) return true;
     if (step === 3) return formData.name?.trim() && formData.venue_type && formData.city?.trim();
     if (step === 4) return true;
@@ -997,7 +997,7 @@ export default function VenueOnboarding() {
                     <input type="file" accept="image/*" className="hidden" onChange={coverCrop.handleInputChange} />
                   </label>
                   <p className="text-xs mt-1" style={{ color: 'var(--sec-text-muted)' }}>
-                    This is how the image appears on Home. Wide photos stay landscape. Posters use a taller card.
+                    This is how the image appears on Home. The card matches the photo, with no empty bands.
                   </p>
                   <p className="text-xs mt-1" style={{ color: uploadProgress.cover_image_url === 'error' ? '#ef4444' : 'var(--sec-text-muted)' }}>
                     {uploadProgress.cover_image_url === 'uploading'
@@ -1015,9 +1015,12 @@ export default function VenueOnboarding() {
 
               <div className="space-y-4">
                 <div>
-                  <Label className="text-gray-400 text-sm">Venue Name *</Label>
+                  <Label className="text-gray-400 text-sm">
+                    Business Name <span style={{ color: '#ef4444' }}>*</span>
+                  </Label>
                   <Input
-                    placeholder="Enter venue name"
+                    placeholder="Enter business name"
+                    required
                     value={formData.name}
                     onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                     className="mt-2 h-12 bg-[#141416] border-[#262629] rounded-xl"
@@ -1025,7 +1028,9 @@ export default function VenueOnboarding() {
                 </div>
 
                 <div>
-                  <Label className="text-gray-400 text-sm">Venue Type *</Label>
+                  <Label className="text-gray-400 text-sm">
+                    Business Type <span style={{ color: '#ef4444' }}>*</span>
+                  </Label>
                   <Select value={formData.venue_type} onValueChange={(value) => setFormData(prev => ({ ...prev, venue_type: value }))}>
                     <SelectTrigger className="mt-2 h-12 bg-[#141416] border-[#262629] rounded-xl">
                       <SelectValue placeholder="Select type" />
