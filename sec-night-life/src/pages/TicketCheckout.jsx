@@ -233,30 +233,36 @@ export default function TicketCheckout() {
 
         <div style={{ marginBottom: 16 }}>
           <Label style={{ marginBottom: 8, display: 'block' }}>Ticket type</Label>
-          <Select value={selectedTier} onValueChange={setSelectedTier}>
-            <SelectTrigger
-              style={{
-                background: 'var(--sec-bg-card)',
-                borderColor: 'var(--sec-border)',
-                color: 'var(--sec-text-primary)',
-              }}
-            >
-              <SelectValue placeholder="Select a ticket" />
-            </SelectTrigger>
-            <SelectContent className={selectContentClass}>
-              {ticketTiers.map((tier) => {
-                const soldOut = tierIsSoldOut(tier);
-                const cap = parseMaxPerUser(tier);
-                const capNote = !soldOut && cap != null ? ` · max ${cap}/person` : '';
-                const priceLabel = Number(tier.price) <= 0 ? 'Free' : money.format(tier.price);
-                return (
-                  <SelectItem key={tier.name} value={tier.name} disabled={soldOut} className={selectItemClass}>
-                    {tier.name} — {priceLabel}{soldOut ? ' — SOLD OUT' : capNote}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+          {ticketTiers.length === 0 ? (
+            <p style={{ fontSize: 14, color: 'var(--sec-text-muted)', margin: 0 }}>
+              No tickets available
+            </p>
+          ) : (
+            <Select value={selectedTier} onValueChange={setSelectedTier}>
+              <SelectTrigger
+                style={{
+                  background: 'var(--sec-bg-card)',
+                  borderColor: 'var(--sec-border)',
+                  color: 'var(--sec-text-primary)',
+                }}
+              >
+                <SelectValue placeholder="Select a ticket" />
+              </SelectTrigger>
+              <SelectContent className={selectContentClass}>
+                {ticketTiers.map((tier) => {
+                  const soldOut = tierIsSoldOut(tier);
+                  const cap = parseMaxPerUser(tier);
+                  const capNote = !soldOut && cap != null ? ` · max ${cap}/person` : '';
+                  const priceLabel = Number(tier.price) <= 0 ? 'Free' : money.format(tier.price);
+                  return (
+                    <SelectItem key={tier.name} value={tier.name} disabled={soldOut} className={selectItemClass}>
+                      {tier.name} — {priceLabel}{soldOut ? ' — SOLD OUT' : capNote}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         {selectedTierData && (
