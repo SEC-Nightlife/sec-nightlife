@@ -5,6 +5,23 @@ import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+const entryReach = new Map()
+
+function reachedFromEntry(id, getModuleInfo, seen = new Set()) {
+  if (entryReach.has(id)) return entryReach.get(id)
+  if (seen.has(id)) return false
+  seen.add(id)
+  const info = getModuleInfo(id)
+  if (!info) return false
+  if (info.isEntry) {
+    entryReach.set(id, true)
+    return true
+  }
+  const reached = info.importers.some((importer) => reachedFromEntry(importer, getModuleInfo, seen))
+  if (reached) entryReach.set(id, true)
+  return reached
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   logLevel: 'error',
@@ -23,8 +40,16 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return;
+        manualChunks(id, { getModuleInfo }) {
+          const norm = id.replace(/\\/g, '/');
+          // Shared modules live outside the entry. A lazy page imports them
+          // back, and Chrome never finishes that loop when the page is opened
+          // directly. Only modules the entry already loads statically move,
+          // so the first download stays the same size.
+          if (!norm.includes('node_modules') && norm.includes('/src/') && !norm.endsWith('/src/main.jsx')) {
+            if (reachedFromEntry(id, getModuleInfo)) return 'app';
+          }
+          if (!norm.includes('node_modules')) return;
           // Do not split recharts/d3 — separate chunk causes TDZ crash on production load.
           if (id.includes('@radix-ui')) return 'radix';
           if (id.includes('framer-motion')) return 'motion';
