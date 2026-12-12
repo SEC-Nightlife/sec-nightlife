@@ -128,11 +128,24 @@ export function getPromoterEventShareUrl(eventId: string, promoterUserId: string
 }
 
 export const PROMOTER_REF_STORAGE_PREFIX = 'sec_promoter_ref_';
+export const PENDING_PROMOTER_SIGNUP_KEY = 'sec_promoter_signup';
+const PENDING_SIGNUP_MAX_MS = 90 * 24 * 60 * 60 * 1000;
+
+function writeStoredPromoterRef(eventId: string, promoterUserId: string): void {
+    const key = `${PROMOTER_REF_STORAGE_PREFIX}${eventId}`;
+    try { sessionStorage.setItem(key, promoterUserId); } catch { /* ignore */ }
+    try { localStorage.setItem(key, promoterUserId); } catch { /* ignore */ }
+}
 
 export function storePromoterRef(eventId: string, promoterUserId: string): void {
     if (!eventId || !promoterUserId) return;
+    writeStoredPromoterRef(eventId, promoterUserId);
     try {
-        sessionStorage.setItem(`${PROMOTER_REF_STORAGE_PREFIX}${eventId}`, promoterUserId);
+        localStorage.setItem(PENDING_PROMOTER_SIGNUP_KEY, JSON.stringify({
+            eventId,
+            promoterUserId,
+            storedAt: Date.now(),
+        }));
     } catch {
         /* ignore */
     }
@@ -140,9 +153,50 @@ export function storePromoterRef(eventId: string, promoterUserId: string): void 
 
 export function getStoredPromoterRef(eventId: string): string | null {
     if (!eventId) return null;
+    const key = `${PROMOTER_REF_STORAGE_PREFIX}${eventId}`;
     try {
-        return sessionStorage.getItem(`${PROMOTER_REF_STORAGE_PREFIX}${eventId}`);
+        return sessionStorage.getItem(key) || localStorage.getItem(key);
     } catch {
         return null;
     }
+}
+
+export function getPendingSignupAttribution(): { eventId: string; promoterUserId: string } | null {
+    try {
+        const raw = localStorage.getItem(PENDING_PROMOTER_SIGNUP_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        const eventId = typeof parsed?.eventId === 'string' ? parsed.eventId : '';
+        const promoterUserId = typeof parsed?.promoterUserId === 'string' ? parsed.promoterUserId : '';
+        const storedAt = Number(parsed?.storedAt) || 0;
+        if (!eventId || !promoterUserId || !storedAt || Date.now() - storedAt > PENDING_SIGNUP_MAX_MS) {
+            localStorage.removeItem(PENDING_PROMOTER_SIGNUP_KEY);
+            return null;
+        }
+        return { eventId, promoterUserId };
+    } catch {
+        return null;
+    }
+}
+
+export function clearPendingSignupAttribution(): void {
+    try { localStorage.removeItem(PENDING_PROMOTER_SIGNUP_KEY); } catch { /* ignore */ }
+}
+
+/** Play install referrer is `event_id` and `promoter_user_id`. */
+export function storePromoterRefFromInstallReferrer(referrer: string): boolean {
+    if (!referrer) return false;
+    const params = new URLSearchParams(referrer);
+    const eventId = params.get('event_id') || '';
+    const promoterUserId = params.get('promoter_user_id') || '';
+    if (!eventId || !promoterUserId) return false;
+    storePromoterRef(eventId, promoterUserId);
+    return true;
+}
+
+export function playStoreListingUrl(eventId?: string, promoterUserId?: string): string {
+    const base = 'https://play.google.com/store/apps/details?id=com.secnightlife.app';
+    if (!eventId || !promoterUserId) return base;
+    const referrer = `event_id=${eventId}&promoter_user_id=${promoterUserId}`;
+    return `${base}&referrer=${encodeURIComponent(referrer)}`;
 }

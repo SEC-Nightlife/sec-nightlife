@@ -24,6 +24,8 @@ test('category switches block that category only', () => {
   assert.equal(pushAllowedForType(prefs, 'FRIEND_LISTING'), true);
   assert.equal(pushAllowedForType(prefs, 'DIRECT_MESSAGE'), false);
   assert.equal(pushAllowedForType(prefs, 'EVENT_INTEREST_REMINDER'), true);
+  assert.equal(pushAllowedForType({ enabled: true, push: { appUpdates: false } }, 'PLATFORM_ANNOUNCEMENT'), true);
+  assert.equal(pushAllowedForType({ enabled: false }, 'PLATFORM_ANNOUNCEMENT'), false);
 });
 
 test('missing prefs still send', () => {

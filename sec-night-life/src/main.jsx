@@ -11,6 +11,7 @@ import {
 import '@/index.css'
 import { initNativeShell } from '@/lib/capacitorNative'
 import { initPushNotifications } from '@/lib/pushNotifications'
+import { capturePlayInstallReferrer } from '@/lib/playInstallReferrer'
 import { startSessionKeepalive } from '@/lib/sessionKeepalive'
 
 void import('@/lib/sentry').then(({ initSentry }) => initSentry())
@@ -46,4 +47,5 @@ requestAnimationFrame(() => {
 
 void initNativeShell()
 void initPushNotifications()
+void capturePlayInstallReferrer()
 startSessionKeepalive()

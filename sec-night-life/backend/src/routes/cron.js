@@ -135,6 +135,21 @@ router.get('/expire-day-table-sessions', async (req, res, next) => {
   }
 });
 
+/** Finish admin announcement pushes that the publish request did not complete. */
+router.get('/deliver-announcements', async (req, res, next) => {
+  try {
+    if (!isCronAuthorized(req)) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const { deliverPendingPlatformAnnouncements } = await import('../lib/inAppNotifications.js');
+    const result = await deliverPendingPlatformAnnouncements({ deadlineMs: 45000 });
+    logger.info('deliver-announcements cron', result);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Close own-place external listings after their user-set end datetime; reopen premature CLOSED. */
 router.get('/expire-external-listings', async (req, res, next) => {
   try {

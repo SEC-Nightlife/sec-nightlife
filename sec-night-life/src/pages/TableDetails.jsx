@@ -609,6 +609,7 @@ export default function TableDetails() {
             .map(([menuItemId, quantity]) => ({ menuItemId, quantity: Number(quantity) }));
     setIsProcessingPayment(true);
     try {
+      const promoterRef = getStoredPromoterRef(venueTable?.eventId);
       const pay = await apiPost(`/api/venue-tables/${tableId}/join`, {
         selectedMenuItems: selected,
         settlementMode: venueSettlementMode,
@@ -616,6 +617,7 @@ export default function TableDetails() {
         ...(bookingWindow
           ? { windowStart: bookingWindow.startTime, windowEnd: bookingWindow.endTime }
           : {}),
+        ...(promoterRef ? { promoter_user_id: promoterRef } : {}),
       });
       const refreshBookingQueries = () => {
         queryClient.invalidateQueries(['venue-table', tableId]);

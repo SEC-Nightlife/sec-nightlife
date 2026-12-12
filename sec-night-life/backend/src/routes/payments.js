@@ -1153,6 +1153,14 @@ async function applyReferenceSideEffects(reference, paystackData) {
         } catch (_) {
           /* non-fatal */
         }
+        await applyPromoterAttribution({
+          metadata,
+          eventId: vt.eventId,
+          buyerUserId: String(userId),
+          conversionType: isHostMode ? 'TABLE_HOST' : 'TABLE_JOIN',
+          amountZar: Number(amount || 0),
+          reference,
+        });
       }
     }
   }

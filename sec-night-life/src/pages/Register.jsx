@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { createPageUrl } from '@/utils';
+import { clearPendingSignupAttribution, createPageUrl, getPendingSignupAttribution } from '@/utils';
 import * as authService from '@/services/authService';
 import { clearTokens, apiGet } from '@/api/client';
 import { clearSessionCache } from '@/lib/sessionCache';
@@ -153,8 +153,10 @@ export default function Register() {
         password,
         fullName || undefined,
         r,
-        normalizedUsername
+        normalizedUsername,
+        getPendingSignupAttribution()
       );
+      clearPendingSignupAttribution();
       clearTokens();
       clearSessionCache();
       setPendingLegalAcceptFromRegister({

@@ -178,31 +178,27 @@ export async function getPromotersLeaderboard({ page = 1, limit = 50, includeUnv
       const hidden = !!p?.leaderboardHidden &&
         (!p?.leaderboardHiddenUntil || new Date(p.leaderboardHiddenUntil) > new Date());
       const compliancePenalty = reports >= 3;
+      const conv = conversionStats.get(u.id) || { conversionCount: 0, conversionPoints: 0, lastConversionAt: null };
+      const lastTouch = [a.lastActivityAt, conv.lastConversionAt]
+        .filter(Boolean)
+        .sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0] || null;
+      a.lastActivityAt = lastTouch;
       const eligibility = computePromoterEligibility({
         isVerifiedPromoter: !!p?.isVerifiedPromoter,
         acceptedJobs: a.acceptedJobs,
         ratingCount,
         uniqueRaters,
         hasAcceptedCodeOfConduct: !!legal,
-        isActive: !!a.lastActivityAt && a.lastActivityAt >= staleCutoff,
+        isActive: !!lastTouch && lastTouch >= staleCutoff,
         hasCompliancePenalty: compliancePenalty,
         hiddenByModeration: hidden,
       });
-      const eligible = (includeUnverified || eligibility.isVerifiedPromoter) &&
-        eligibility.hasMinimumAcceptedJobs &&
-        eligibility.hasRatings &&
-        eligibility.hasUniqueRaters &&
-        eligibility.hasAcceptedCodeOfConduct &&
-        eligibility.isActive &&
-        !eligibility.hasCompliancePenalty &&
-        !eligibility.hiddenByModeration;
 
       const quality = clamp((confidenceAdjustedRating(avg, ratingCount) / 5) * 100, 0, 100);
       const execution = clamp((a.acceptedJobs ? a.completedJobs / a.acceptedJobs : 0) * 100, 0, 100);
-      const daysSince = a.lastActivityAt ? (Date.now() - a.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24) : 365;
+      const daysSince = lastTouch ? (Date.now() - new Date(lastTouch).getTime()) / (1000 * 60 * 60 * 24) : 365;
       const consistency = clamp(100 - daysSince, 0, 100);
       const compliance = clamp(100 - reports * 18 - blocks * 8, 0, 100);
-      const conv = conversionStats.get(u.id) || { conversionCount: 0, conversionPoints: 0 };
       const conversions = conversionScoreFromPoints(conv.conversionPoints);
       const score = (
         quality * POLICY.scoreWeights.quality +
@@ -241,14 +237,17 @@ export async function getPromotersLeaderboard({ page = 1, limit = 50, includeUnv
         },
       };
       })
-      .filter((x) => includeUnverified || x.eligibility.isVerifiedPromoter)
-      .filter((x) => x.eligibility.hasMinimumAcceptedJobs)
-      .filter((x) => x.eligibility.hasRatings)
-      .filter((x) => x.eligibility.hasUniqueRaters)
-      .filter((x) => x.eligibility.hasAcceptedCodeOfConduct)
-      .filter((x) => x.eligibility.isActive)
-      .filter((x) => !x.eligibility.hasCompliancePenalty)
-      .filter((x) => !x.eligibility.hiddenByModeration)
+      .filter((x) => {
+        if (x.eligibility.hasCompliancePenalty || x.eligibility.hiddenByModeration) return false;
+        if (!x.eligibility.hasAcceptedCodeOfConduct) return false;
+        const fromLinks = x.conversionPoints > 0;
+        const trackRecord = (includeUnverified || x.eligibility.isVerifiedPromoter)
+          && x.eligibility.hasMinimumAcceptedJobs
+          && x.eligibility.hasRatings
+          && x.eligibility.hasUniqueRaters
+          && x.eligibility.isActive;
+        return trackRecord || fromLinks;
+      })
       .sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score;
         if (b.scoreBreakdown.quality !== a.scoreBreakdown.quality) return b.scoreBreakdown.quality - a.scoreBreakdown.quality;

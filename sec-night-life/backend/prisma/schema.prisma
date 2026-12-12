@@ -138,6 +138,7 @@ enum PromoterConversionType {
   TICKET_PURCHASE
   TABLE_HOST
   TABLE_JOIN
+  ACCOUNT_SIGNUP
 }
 
 enum PromotionType {
@@ -2430,9 +2431,11 @@ model PlatformAnnouncement {
   isActive    Boolean   @default(true) @map("is_active")
   createdById String    @map("created_by_id")
   removedById String?   @map("removed_by_id")
-  removedAt   DateTime? @map("removed_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
+  removedAt         DateTime? @map("removed_at")
+  notifyCursor      String?   @map("notify_cursor")
+  notifyCompletedAt DateTime? @map("notify_completed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   createdBy User  @relation("AnnouncementsCreated", fields: [createdById], references: [id], onDelete: Cascade)
   removedBy User? @relation("AnnouncementsRemoved", fields: [removedById], references: [id], onDelete: SetNull)

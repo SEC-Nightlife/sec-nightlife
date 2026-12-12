@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { createPageUrl, buildPageUrl, storePromoterRef } from '@/utils';
+import { Capacitor } from '@capacitor/core';
+import { createPageUrl, buildPageUrl, playStoreListingUrl, storePromoterRef } from '@/utils';
 import { mobileBackNavigate } from '@/lib/mobileBackNavigation';
 import { useIsMobile } from '@/hooks/useIsDesktop';
 import * as authService from '@/services/authService';
@@ -426,6 +427,17 @@ export default function EventDetails() {
               >
                 @{promoterBanner.username || promoterBanner.fullName || 'promoter'}
               </Link>
+              {!Capacitor.isNativePlatform() && /Android/i.test(navigator.userAgent) ? (
+                <>
+                  {' · '}
+                  <a
+                    href={playStoreListingUrl(eventId, promoterBanner.promoterUserId)}
+                    style={{ color: 'var(--sec-accent)', fontWeight: 600 }}
+                  >
+                    Get the Android app
+                  </a>
+                </>
+              ) : null}
             </div>
           ) : null}
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>

@@ -18,7 +18,7 @@ function isEventEnded(event) {
 
 function hasPromoterResults(stats) {
   if (!stats) return false;
-  const conversions = (stats.tickets || 0) + (stats.tableHosts || 0) + (stats.tableJoins || 0);
+  const conversions = (stats.tickets || 0) + (stats.tableHosts || 0) + (stats.tableJoins || 0) + (stats.signups || 0);
   return conversions > 0 || (stats.points || 0) > 0;
 }
 
@@ -189,10 +189,11 @@ router.get('/:promoterId/promotions', optionalAuth, async (req, res, next) => {
 
     const conversionByEvent = new Map();
     for (const row of conversions) {
-      const cur = conversionByEvent.get(row.eventId) || { tickets: 0, tableHosts: 0, tableJoins: 0, points: 0 };
+      const cur = conversionByEvent.get(row.eventId) || { tickets: 0, tableHosts: 0, tableJoins: 0, signups: 0, points: 0 };
       if (row.conversionType === 'TICKET_PURCHASE') cur.tickets += row._count._all;
       if (row.conversionType === 'TABLE_HOST') cur.tableHosts += row._count._all;
       if (row.conversionType === 'TABLE_JOIN') cur.tableJoins += row._count._all;
+      if (row.conversionType === 'ACCOUNT_SIGNUP') cur.signups += row._count._all;
       cur.points += Number(row._sum.pointsAwarded || 0);
       conversionByEvent.set(row.eventId, cur);
     }
@@ -201,7 +202,7 @@ router.get('/:promoterId/promotions', optionalAuth, async (req, res, next) => {
     const past = [];
     for (const a of assignments) {
       const ends = a.event.endsAt || a.event.date;
-      const stats = conversionByEvent.get(a.event.id) || { tickets: 0, tableHosts: 0, tableJoins: 0, points: 0 };
+      const stats = conversionByEvent.get(a.event.id) || { tickets: 0, tableHosts: 0, tableJoins: 0, signups: 0, points: 0 };
       if (!hasPromoterResults(stats)) continue;
       const item = {
         eventId: a.event.id,

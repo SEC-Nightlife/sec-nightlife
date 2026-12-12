@@ -196,13 +196,16 @@ export async function deleteAccount() {
   window.location.href = window.location.origin + '/';
 }
 
-export async function register(email, password, fullName, role, username) {
+export async function register(email, password, fullName, role, username, attribution = null) {
   const body = {
     email,
     password,
     full_name: fullName,
     role: role || 'USER',
     username,
+    ...(attribution?.eventId && attribution?.promoterUserId
+      ? { promoter_event_id: attribution.eventId, promoter_user_id: attribution.promoterUserId }
+      : {}),
   };
   const data = await apiPost('/api/auth/register', body, { skipAuth: true });
   if (data.accessToken) {

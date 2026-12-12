@@ -1023,6 +1023,7 @@ router.post('/:tableId/join', authenticateToken, async (req, res, next) => {
         bookingMode: z.enum(['host', 'join', 'custom_host']).optional(),
         windowStart: z.string().optional(),
         windowEnd: z.string().optional(),
+        promoter_user_id: z.string().min(1).max(64).optional(),
       })
       .parse(req.body || {});
     const table = await prisma.venueTable.findUnique({
@@ -1238,6 +1239,17 @@ router.post('/:tableId/join', authenticateToken, async (req, res, next) => {
           eventTitle: table.event?.title || null,
         });
       }
+      if (table.eventId && payload.promoter_user_id) {
+        const { recordPromoterConversion } = await import('../lib/promoterAttribution.js');
+        await recordPromoterConversion({
+          eventId: table.eventId,
+          promoterUserId: payload.promoter_user_id,
+          conversionType: isHost ? 'TABLE_HOST' : 'TABLE_JOIN',
+          buyerUserId: req.userId,
+          amountZar: 0,
+          paystackReference: freeRef,
+        }).catch(() => {});
+      }
       if (isHost) {
         await notifyPaymentSuccess({
           userId: req.userId,
@@ -1307,6 +1319,7 @@ router.post('/:tableId/join', authenticateToken, async (req, res, next) => {
     }
     metadata.table_name = table.tableName;
     metadata.venue_name = table.venue?.name ?? null;
+    if (payload.promoter_user_id) metadata.promoter_user_id = payload.promoter_user_id;
 
     const pay = await initializePaystackPayment({
       userId: req.userId,

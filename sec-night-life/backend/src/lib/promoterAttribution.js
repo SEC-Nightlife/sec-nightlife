@@ -4,6 +4,7 @@ export const PROMOTER_POINTS = {
   TICKET_PURCHASE: 10,
   TABLE_HOST: 25,
   TABLE_JOIN: 15,
+  ACCOUNT_SIGNUP: 20,
 };
 
 const CONVERSION_WINDOW_DAYS = 90;
@@ -52,6 +53,14 @@ export async function recordPromoterConversion({
     if (existing) return existing;
   }
 
+  if (conversionType === 'ACCOUNT_SIGNUP') {
+    const existingSignup = await prisma.promoterConversion.findFirst({
+      where: { promoterUserId, buyerUserId, eventId, conversionType: 'ACCOUNT_SIGNUP' },
+      select: { id: true },
+    });
+    if (existingSignup) return existingSignup;
+  }
+
   const isAssigned = await validatePromoterAssignment(eventId, promoterUserId);
   if (!isAssigned) return null;
 
@@ -76,7 +85,7 @@ export async function recordPromoterConversion({
 export async function promoterConversionStats(promoterUserIds, { sinceDays = CONVERSION_WINDOW_DAYS } = {}) {
   const map = new Map();
   for (const id of promoterUserIds) {
-    map.set(id, { conversionCount: 0, conversionPoints: 0 });
+    map.set(id, { conversionCount: 0, conversionPoints: 0, lastConversionAt: null });
   }
   if (!promoterUserIds.length) return map;
 
@@ -89,12 +98,14 @@ export async function promoterConversionStats(promoterUserIds, { sinceDays = CON
     },
     _count: { _all: true },
     _sum: { pointsAwarded: true },
+    _max: { createdAt: true },
   });
 
   for (const row of rows) {
     map.set(row.promoterUserId, {
       conversionCount: row._count._all,
       conversionPoints: Number(row._sum.pointsAwarded || 0),
+      lastConversionAt: row._max.createdAt || null,
     });
   }
   return map;

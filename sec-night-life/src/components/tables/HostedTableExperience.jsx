@@ -162,8 +162,10 @@ export default function HostedTableExperience({
     }
     try {
       setIsProcessingPayment(true);
+      const promoterRef = getStoredPromoterRef(hostedTable?.event?.id || hostedTable?.eventId);
       const r = await apiPost(`/api/host/tables/${tableId}/join/checkout`, {
         ...(menuPayload.length ? { selectedMenuItems: menuPayload } : {}),
+        ...(promoterRef ? { promoter_user_id: promoterRef } : {}),
       });
       if (r?.pendingPayment && r?.reference && r?.access_code) {
         const amount = Number(r.amount_zar ?? r.amount ?? totalOnline ?? 0);

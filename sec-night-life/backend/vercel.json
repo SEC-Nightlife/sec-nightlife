@@ -61,6 +61,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/deliver-announcements",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/expire-external-listings",
       "schedule": "15 8 * * *"
     }

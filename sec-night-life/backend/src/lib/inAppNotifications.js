@@ -1,6 +1,7 @@
 import { prisma } from './prisma.js';
 import { logger } from './logger.js';
-import { sendPushToUser } from './pushDelivery.js';
+import { sendPushToUser, sendPushToTokens } from './pushDelivery.js';
+import { pushAllowedForType } from './pushPrefs.js';
 
 const NOTIFICATION_BATCH_SIZE = 500;
 
@@ -81,24 +82,21 @@ export async function createInAppNotificationsForUsers(userIds, data) {
   }
 }
 
+function announcementRoute(announcement) {
+  return typeof announcement?.ctaUrl === 'string' && announcement.ctaUrl.trim().startsWith('/')
+    ? announcement.ctaUrl.trim()
+    : '/Home';
+}
+
 /**
- * Notify all active users when an admin publishes a platform announcement.
- * Runs in batches; push delivery is fire-and-forget per user.
- * @param {object} announcement - platform_announcements row
- * @param {string} [excludeUserId] - publishing admin (optional)
+ * Write in-app rows and push one batch of people, then remember how far we got.
+ * The publish request starts this. A cron finishes whatever is still open.
  */
-export async function notifyAllUsersPlatformAnnouncement(announcement, excludeUserId = null) {
-  if (!announcement?.id) return;
-
-  const body =
-    typeof announcement.message === 'string'
-      ? announcement.message.slice(0, 200)
-      : '';
-  const referenceId =
-    typeof announcement.ctaUrl === 'string' && announcement.ctaUrl.trim().startsWith('/')
-      ? announcement.ctaUrl.trim()
-      : '/Home';
-
+export async function deliverPlatformAnnouncement(announcement, { deadlineMs = 12000 } = {}) {
+  if (!announcement?.id) return { done: false, processed: 0 };
+  const started = Date.now();
+  const body = typeof announcement.message === 'string' ? announcement.message.slice(0, 200) : '';
+  const referenceId = announcementRoute(announcement);
   const notificationData = {
     type: 'PLATFORM_ANNOUNCEMENT',
     title: announcement.title,
@@ -107,33 +105,106 @@ export async function notifyAllUsersPlatformAnnouncement(announcement, excludeUs
     referenceType: 'ROUTE',
   };
 
+  let cursor = announcement.notifyCursor || '';
+  let processed = 0;
+
   try {
-    const users = await prisma.user.findMany({
-      where: {
-        deletedAt: null,
-        suspendedAt: null,
-        ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
-      },
-      select: { id: true },
-    });
-
-    for (let i = 0; i < users.length; i += NOTIFICATION_BATCH_SIZE) {
-      const batch = users.slice(i, i + NOTIFICATION_BATCH_SIZE);
-      const userIds = batch.map((u) => u.id);
-      await createInAppNotificationsForUsers(userIds, notificationData);
-      for (const userId of userIds) {
-        void maybeSendPush(userId, notificationData);
+    while (Date.now() - started < deadlineMs) {
+      const users = await prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          suspendedAt: null,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: NOTIFICATION_BATCH_SIZE,
+      });
+      if (!users.length) {
+        await prisma.platformAnnouncement.update({
+          where: { id: announcement.id },
+          data: { notifyCursor: cursor || null, notifyCompletedAt: new Date() },
+        });
+        return { done: true, processed };
       }
-    }
 
-    logger?.info?.('platform announcement notifications sent', {
-      announcementId: announcement.id,
-      userCount: users.length,
-    });
+      const userIds = users.map((u) => u.id);
+      const already = await prisma.inAppNotification.findMany({
+        where: {
+          userId: { in: userIds },
+          type: 'PLATFORM_ANNOUNCEMENT',
+          title: announcement.title,
+          body,
+          referenceId,
+          createdAt: { gte: announcement.createdAt || new Date(0) },
+        },
+        select: { userId: true },
+      });
+      const seen = new Set(already.map((row) => row.userId));
+      const freshIds = userIds.filter((id) => !seen.has(id));
+      if (freshIds.length) {
+        await createInAppNotificationsForUsers(freshIds, notificationData);
+      }
+
+      const [tokens, profiles] = await Promise.all([
+        prisma.pushDeviceToken.findMany({
+          where: { userId: { in: userIds } },
+          select: { userId: true, token: true },
+        }),
+        prisma.userProfile.findMany({
+          where: { userId: { in: userIds } },
+          select: { userId: true, notificationPrefs: true },
+        }),
+      ]);
+      const blocked = new Set(
+        profiles
+          .filter((p) => !pushAllowedForType(p.notificationPrefs, 'PLATFORM_ANNOUNCEMENT'))
+          .map((p) => p.userId),
+      );
+      await sendPushToTokens(
+        tokens.filter((row) => row.token && !blocked.has(row.userId)).map((row) => row.token),
+        { title: announcement.title, body, path: referenceId, type: 'PLATFORM_ANNOUNCEMENT' },
+      );
+
+      cursor = users[users.length - 1].id;
+      processed += users.length;
+      await prisma.platformAnnouncement.update({
+        where: { id: announcement.id },
+        data: { notifyCursor: cursor },
+      });
+    }
   } catch (e) {
     logger?.warn?.('platform announcement notification fan-out failed', {
       err: e?.message,
       announcementId: announcement.id,
     });
   }
+
+  logger?.info?.('platform announcement notifications advanced', {
+    announcementId: announcement.id,
+    processed,
+  });
+  return { done: false, processed };
+}
+
+/** Continue every announcement that has not reached the last account. */
+export async function deliverPendingPlatformAnnouncements({ deadlineMs = 45000 } = {}) {
+  const pending = await prisma.platformAnnouncement.findMany({
+    where: { notifyCompletedAt: null, isActive: true },
+    orderBy: { createdAt: 'asc' },
+    take: 3,
+  });
+  const results = [];
+  for (const row of pending) {
+    results.push({ id: row.id, ...(await deliverPlatformAnnouncement(row, { deadlineMs })) });
+  }
+  return { announcements: results.length, results };
+}
+
+/**
+ * Notify all active users when an admin publishes a platform announcement.
+ * @param {object} announcement - platform_announcements row
+ */
+export async function notifyAllUsersPlatformAnnouncement(announcement, _excludeUserId = null) {
+  return deliverPlatformAnnouncement(announcement, { deadlineMs: 12000 });
 }

@@ -301,7 +301,9 @@ const registerSchema = z.object({
   password: z.string().min(8).max(128),
   full_name: z.string().min(1).max(200).optional(),
   username: z.union([z.string(), z.null(), z.undefined()]).optional(),
-  role: z.enum(['USER', 'VENUE', 'FREELANCER']).default('USER')
+  role: z.enum(['USER', 'VENUE', 'FREELANCER']).default('USER'),
+  promoter_event_id: z.string().min(1).max(64).optional(),
+  promoter_user_id: z.string().min(1).max(64).optional(),
 });
 
 const loginSchema = z.object({
@@ -471,7 +473,7 @@ router.post('/register', async (req, res, next) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid input', details: parsed.error.flatten() });
     }
-    const { email, password, full_name, username, role } = parsed.data;
+    const { email, password, full_name, username, role, promoter_event_id, promoter_user_id } = parsed.data;
     const normalizedPassword = password.trim();
 
     const usernameTrimmed =
@@ -550,6 +552,19 @@ router.post('/register', async (req, res, next) => {
     if (role === 'USER') {
       const { ensureSecWallet } = await import('../lib/secWallet.js');
       ensureSecWallet('USER', user.id).catch(() => {});
+    }
+
+    if (promoter_event_id && promoter_user_id) {
+      const { recordPromoterConversion } = await import('../lib/promoterAttribution.js');
+      await recordPromoterConversion({
+        eventId: promoter_event_id,
+        promoterUserId: promoter_user_id,
+        conversionType: 'ACCOUNT_SIGNUP',
+        buyerUserId: user.id,
+        paystackReference: `signup:${user.id}:${promoter_event_id}`,
+      }).catch((err) => {
+        logger.warn('promoter signup attribution failed', { err: err?.message, userId: user.id });
+      });
     }
 
     await audit({

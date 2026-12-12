@@ -1665,7 +1665,9 @@ router.post('/announcements', async (req, res, next) => {
       entityId: row.id,
       metadata: { title: row.title },
     });
-    void notifyAllUsersPlatformAnnouncement(row, req.userId);
+    await notifyAllUsersPlatformAnnouncement(row).catch((err) => {
+      logger.warn('platform announcement first push batch failed', { err: err?.message, id: row.id });
+    });
     res.status(201).json({
       id: row.id,
       title: row.title,

@@ -2164,6 +2164,7 @@ router.post('/tables/:tableId/join/checkout', authenticateToken, requireVerified
       selectedMenuItems: z
         .array(z.object({ menuItemId: z.string().min(1), quantity: z.number().int().min(1) }))
         .optional(),
+      promoter_user_id: z.string().min(1).max(64).optional(),
     });
     const checkoutBody = checkoutBodySchema.safeParse(req.body || {});
     const selectedMenuInput = checkoutBody.success ? checkoutBody.data.selectedMenuItems : undefined;

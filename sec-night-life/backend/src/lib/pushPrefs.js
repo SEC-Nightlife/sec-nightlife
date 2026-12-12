@@ -16,6 +16,7 @@ const ALWAYS_TYPES = new Set([
   'PAYMENT',
   'REFUND',
   'REVIEW_REMOVED_BY_ADMIN',
+  'PLATFORM_ANNOUNCEMENT',
 ]);
 
 const PREF_BY_TYPE = {
@@ -41,7 +42,6 @@ const PREF_BY_TYPE = {
   GROUP_MESSAGE: 'messages',
   MESSAGE: 'messages',
   message: 'messages',
-  PLATFORM_ANNOUNCEMENT: 'appUpdates',
   VENDOR_LISTING_REMINDER: 'appUpdates',
   VENUE_STAFF_ASSIGNED: 'appUpdates',
   NEARBY_VENUE_EVENT: 'nearbyListings',
