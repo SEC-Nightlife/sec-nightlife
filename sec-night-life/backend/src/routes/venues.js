@@ -101,7 +101,6 @@ function formatVenueListRow(v, stats, followerCount) {
     logo_url: v.logoUrl,
     cover_image_url: v.coverImageUrl,
     rating: v.rating,
-    owner_user_id: v.ownerUserId,
     review_average: s?.review_average ?? 0,
     review_count: s?.review_count ?? 0,
     follower_count: followerCount ?? 0,
@@ -346,6 +345,10 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
 
     const stats = await safeVenueReviewStatsByVenueIds([venue.id]);
     const s = stats.get(venue.id);
+    const viewerIsOwner = Boolean(req.userId && req.userId === venue.ownerUserId);
+    const viewerCanManage = viewerIsOwner || (req.userId
+      ? await staffHasVenuePermission(req.userId, venue.id)
+      : false) || isStaff(req.userRole);
 
     res.json({
       id: venue.id,
@@ -364,14 +367,15 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       compliance_status: venue.complianceStatus,
       logo_url: venue.logoUrl,
       cover_image_url: venue.coverImageUrl,
-      phone: venue.phone,
-      email: venue.email,
+      phone: viewerCanManage ? venue.phone : null,
+      email: viewerCanManage ? venue.email : null,
       website: venue.website,
       instagram: venue.instagram,
       capacity: venue.capacity,
       age_limit: venue.ageLimit,
       rating: venue.rating,
-      owner_user_id: venue.ownerUserId,
+      viewer_is_owner: viewerIsOwner,
+      ...(viewerCanManage ? { owner_user_id: venue.ownerUserId } : {}),
       review_average: s?.review_average ?? 0,
       review_count: s?.review_count ?? 0,
       follower_count: venue._count.follows,

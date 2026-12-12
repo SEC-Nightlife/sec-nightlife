@@ -44,6 +44,7 @@ export async function requireAdmin(req, res, next) {
       if (!delegate) {
         return res.status(403).json({ error: 'Admin access required' }); // SECURITY: sensitive admin route
       }
+      req.isDashboardDelegate = true;
     }
     next();
   } catch (err) {

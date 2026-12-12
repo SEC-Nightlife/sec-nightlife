@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '@/lib/AuthContext';
 import { createPageUrl } from '@/utils';
 import * as authService from '@/services/authService';
 import { apiGet } from '@/api/client';
@@ -7,15 +8,21 @@ import { dataService } from '@/services/dataService';
 
 export default function RequireBusinessAccount({ children }) {
   const navigate = useNavigate();
+  const { user: sessionUser, isLoadingAuth } = useAuth();
   const [allowed, setAllowed] = useState(false);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
+    if (isLoadingAuth && !sessionUser) return undefined;
     let cancelled = false;
     (async () => {
       try {
-        const { user } = await authService.requireAuthOrLogin(window.location.href);
+        const user = sessionUser || (await authService.requireAuthOrLogin(window.location.href)).user;
         let hasBusiness = user?.role === 'VENUE';
+        if (hasBusiness) {
+          if (!cancelled) setAllowed(true);
+          return;
+        }
         try {
           const roles = await apiGet('/api/user-roles/me');
           if (roles?.business) hasBusiness = true;
@@ -50,7 +57,7 @@ export default function RequireBusinessAccount({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, sessionUser, isLoadingAuth]);
 
   if (checking) {
     return (

@@ -212,6 +212,13 @@ export async function register(email, password, fullName, role, username) {
   return data;
 }
 
+export async function establishSessionFromAuthPayload(data) {
+  clearSessionCache();
+  setTokens(data.accessToken, data.refreshToken);
+  await cacheSessionAfterTokens(data.user);
+  return data.user;
+}
+
 export async function login(email, password, role) {
   const body = { email, password };
   if (role) body.role = role;

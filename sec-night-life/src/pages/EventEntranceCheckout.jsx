@@ -103,9 +103,14 @@ export default function EventEntranceCheckout() {
         reference: res.reference,
         accessCode: res.access_code,
         authorizationUrl: res.authorization_url,
-        onSuccess: (payload) => {
-          void completePaystackCheckout({ reference: res.reference, payload, queryClient });
-          navigate(`${createPageUrl('TicketSuccess')}?kind=entrance`);
+        onSuccess: async (payload) => {
+          const done = await completePaystackCheckout({
+            reference: res.reference,
+            payload,
+            queryClient,
+            pollUntilFulfilled: true,
+          });
+          if (done?.fulfilled) navigate(`${createPageUrl('TicketSuccess')}?kind=entrance`);
         },
         onCancel: () => toast.message('Checkout cancelled'),
       });

@@ -10,7 +10,8 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { createRedisRateLimitStore } from './lib/redis.js';
+import { createRedisRateLimitStore, getLoginFailureStore } from './lib/redis.js';
+import { runWithRequestContext } from './lib/requestContext.js';
 import { logger } from './lib/logger.js';
 import { defaultTicketVerifyOrigin } from './lib/ticketVerifyUrl.js';
 import authRoutes from './routes/auth.js';
@@ -216,7 +217,7 @@ const loginFailureLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
-  store: createRedisRateLimitStore({ prefix: 'sec-rl-login-fail', windowMs: FIFTEEN_MIN }),
+  store: getLoginFailureStore(),
   keyGenerator: accountRateKey,
   message: { error: 'Too many sign-in attempts for this email. Try again in a few minutes.' },
 });
@@ -252,6 +253,7 @@ const paymentLimiter = rateLimit({
 
 // Request logging
 app.use(requestLogger);
+app.use((req, _res, next) => runWithRequestContext(req, next));
 
 // Specific limiters must run before the auth router, or the route answers first.
 app.use('/api/auth/resend-verification', resendIpLimiter, resendAccountLimiter);

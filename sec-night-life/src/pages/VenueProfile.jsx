@@ -321,7 +321,7 @@ export default function VenueProfile() {
     return format(d, 'EEE, MMM d');
   };
 
-  const isOwner = currentUser?.id && venue.owner_user_id === currentUser.id;
+  const isOwner = Boolean(venue.viewer_is_owner) || Boolean(currentUser?.id && venue.owner_user_id === currentUser.id);
   const showApply = currentUser && !isOwner;
   const venueWebsiteHref = websiteHref(venue.website);
   const venueInstagramHandle = instagramHandle(venue.instagram);

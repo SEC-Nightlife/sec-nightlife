@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Key } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiPost } from '@/api/client';
+import * as authService from '@/services/authService';
 import { createPageUrl } from '@/utils';
 import { toast } from 'sonner';
 
@@ -31,9 +32,20 @@ export default function ResetPassword() {
     }
     setLoading(true);
     try {
-      await apiPost('/api/auth/reset-password', { token, password });
+      const data = await apiPost('/api/auth/reset-password', { token, password }, { skipAuth: true });
+      if (data?.accessToken && data?.user) {
+        await authService.establishSessionFromAuthPayload(data);
+        try {
+          localStorage.setItem('sec_active_mode', data.user.role === 'VENUE' ? 'business' : 'partygoer');
+        } catch {
+          /* ignore */
+        }
+        const page = data.user.role === 'VENUE' ? 'BusinessDashboard' : 'Home';
+        window.location.href = `${window.location.origin}${createPageUrl(page)}`;
+        return;
+      }
       setDone(true);
-      toast.success('Password reset — you can sign in now');
+      toast.success('Password updated. Sign in with your new password.');
     } catch (err) {
       toast.error(err?.data?.error || err?.message || 'Reset failed');
     } finally {

@@ -12,6 +12,7 @@ import { orderedParticipants } from '../lib/conversationHelpers.js';
 import { isIdentityVerifiedStatus } from '../middleware/requireIdentityVerified.js';
 import { mergeTableHistoryForUser, participationKey, countParticipationStats } from '../lib/tableHistory.js';
 import { idDocumentUrlChanged } from '../lib/idDocumentUrl.js';
+import { privateDownloadUrl, signCloudinaryUrl } from '../lib/cloudinarySignedUrl.js';
 import { notifyAdmins } from '../lib/adminNotify.js';
 import { maybeSendVendorListingReminder } from './vendors.js';
 
@@ -189,6 +190,70 @@ function deriveAgeVerifiedForApi(profile) {
   if (st === 'rejected') return false;
   if (isIdentityVerifiedStatus(st)) return true;
   return Boolean(profile?.ageVerified);
+}
+
+function signedIdDocumentUrl(raw) {
+  if (!raw) return null;
+  return privateDownloadUrl(raw) || signCloudinaryUrl(raw) || null;
+}
+
+function publicProfileFields(user, profile) {
+  return {
+    id: profile?.id || user.id,
+    user_id: user.id,
+    username: profile?.username,
+    full_name: user.fullName || profile?.username,
+    bio: profile?.bio,
+    city: profile?.city,
+    avatar_url: profile?.avatarUrl,
+    favorite_drink: profile?.favoriteDrink,
+    is_verified_promoter: profile?.isVerifiedPromoter ?? false,
+    interests: profile?.interests ?? [],
+    music_preferences: profile?.musicPreferences ?? [],
+  };
+}
+
+function privateProfileFields(user, profile) {
+  return {
+    ...publicProfileFields(user, profile),
+    created_by: user.email,
+    latitude: profile?.latitude ?? null,
+    longitude: profile?.longitude ?? null,
+    location_label: profile?.locationLabel ?? null,
+    country_code: profile?.countryCode ?? null,
+    region: profile?.region ?? null,
+    gender: profile?.gender ?? null,
+    date_of_birth: profile?.dateOfBirth ?? null,
+    id_document_url: signedIdDocumentUrl(profile?.idDocumentUrl),
+    age_verified: deriveAgeVerifiedForApi(profile),
+    verification_status: profile?.verificationStatus ?? 'pending',
+    verification_rejection_note: profile?.verificationRejectionNote ?? null,
+    payment_setup_complete: profile?.paymentSetupComplete ?? false,
+    friends: profile?.friends ?? [],
+    followed_venues: profile?.followedVenues ?? [],
+    interested_events: profile?.interestedEvents ?? [],
+    onboarding_complete: profile?.onboardingComplete ?? false,
+    has_vendor_interest: profile?.hasVendorInterest ?? false,
+    vendor_listing_deferred: profile?.vendorListingDeferred ?? false,
+  };
+}
+
+async function callerMaySeePrivateIdentity(req) {
+  if (req.userRole === 'SUPER_ADMIN') return true;
+  const self = await prisma.user.findUnique({
+    where: { id: req.userId },
+    select: { email: true, role: true },
+  });
+  if (!self) return false;
+  const email = (self.email || '').trim().toLowerCase();
+  const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (self.role === 'ADMIN' && superAdminEmail && email === superAdminEmail) return true;
+  if (!email) return false;
+  const reviewer = await prisma.adminReviewer.findFirst({
+    where: { isActive: true, email },
+    select: { id: true },
+  });
+  return Boolean(reviewer);
 }
 
 async function readExistingProfileForPatch(userId) {
@@ -723,7 +788,7 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
       favorite_drink: profile?.favoriteDrink,
       gender: profile?.gender ?? null,
       date_of_birth: profile?.dateOfBirth,
-      id_document_url: profile?.idDocumentUrl,
+      id_document_url: signedIdDocumentUrl(profile?.idDocumentUrl),
       age_verified: deriveAgeVerifiedForApi(profile),
       verification_status: profile?.verificationStatus ?? 'pending',
       verification_rejection_note: profile?.verificationRejectionNote ?? null,
@@ -776,36 +841,10 @@ router.get('/profile/:id', authenticateToken, async (req, res, next) => {
     }
 
     const isSelf = req.userId === user.id;
-    const result = {
-      id: profile?.id || user.id,
-      created_by: user.email,
-      user_id: user.id,
-      username: profile?.username,
-      full_name: user.fullName || profile?.username,
-      bio: profile?.bio,
-      city: profile?.city,
-      latitude: profile?.latitude ?? null,
-      longitude: profile?.longitude ?? null,
-      location_label: profile?.locationLabel ?? null,
-      country_code: profile?.countryCode ?? null,
-      region: profile?.region ?? null,
-      avatar_url: profile?.avatarUrl,
-      favorite_drink: profile?.favoriteDrink,
-      gender: profile?.gender ?? null,
-      date_of_birth: isSelf ? profile?.dateOfBirth : profile?.dateOfBirth,
-      id_document_url: isSelf ? profile?.idDocumentUrl : null,
-      age_verified: deriveAgeVerifiedForApi(profile),
-      verification_status: profile?.verificationStatus ?? 'pending',
-      verification_rejection_note: isSelf ? profile?.verificationRejectionNote ?? null : null,
-      payment_setup_complete: profile?.paymentSetupComplete ?? false,
-      is_verified_promoter: profile?.isVerifiedPromoter ?? false,
-      interests: profile?.interests ?? [],
-      music_preferences: profile?.musicPreferences ?? [],
-      friends: profile?.friends ?? [],
-      followed_venues: profile?.followedVenues ?? [],
-      interested_events: isSelf ? profile?.interestedEvents ?? [] : [],
-      onboarding_complete: profile?.onboardingComplete ?? false
-    };
+    const maySeePrivate = isSelf || (await callerMaySeePrivateIdentity(req));
+    const result = maySeePrivate
+      ? privateProfileFields(user, profile)
+      : publicProfileFields(user, profile);
     res.json([result]);
   } catch (err) {
     next(err);
@@ -893,6 +932,9 @@ router.get('/search', authenticateToken, requireVerified, requirePremium, async 
 router.get('/filter', authenticateToken, async (req, res, next) => {
   try {
     const { created_by, id, is_verified_promoter } = req.query;
+    if (!created_by && !id) {
+      return res.json([]);
+    }
     const where = { deletedAt: null };
     if (created_by) {
       const emailNorm = String(created_by).trim().toLowerCase();
@@ -927,39 +969,12 @@ router.get('/filter', authenticateToken, async (req, res, next) => {
       }
     }
 
+    const maySeeOthers = await callerMaySeePrivateIdentity(req);
     let results = users.map(u => {
       const p = profiles.find(pr => pr.userId === u.id);
-      return {
-        id: p?.id || u.id,
-        user_id: u.id,
-        created_by: u.email,
-        username: p?.username,
-        full_name: u.fullName || p?.username,
-        bio: p?.bio,
-        city: p?.city,
-        latitude: p?.latitude ?? null,
-        longitude: p?.longitude ?? null,
-        location_label: p?.locationLabel ?? null,
-        country_code: p?.countryCode ?? null,
-        region: p?.region ?? null,
-        avatar_url: p?.avatarUrl,
-        favorite_drink: p?.favoriteDrink,
-        gender: p?.gender ?? null,
-        date_of_birth: p?.dateOfBirth,
-        id_document_url: p?.idDocumentUrl,
-        age_verified: deriveAgeVerifiedForApi(p),
-        verification_status: p?.verificationStatus ?? 'pending',
-        payment_setup_complete: p?.paymentSetupComplete ?? false,
-        is_verified_promoter: p?.isVerifiedPromoter ?? false,
-        interests: p?.interests ?? [],
-        music_preferences: p?.musicPreferences ?? [],
-        friends: p?.friends ?? [],
-        followed_venues: p?.followedVenues ?? [],
-        interested_events: u.id === req.userId ? p?.interestedEvents ?? [] : [],
-        onboarding_complete: p?.onboardingComplete ?? false,
-        has_vendor_interest: p?.hasVendorInterest ?? false,
-        vendor_listing_deferred: p?.vendorListingDeferred ?? false,
-      };
+      const isSelf = u.id === req.userId;
+      if (isSelf || maySeeOthers) return privateProfileFields(u, p);
+      return publicProfileFields(u, p);
     });
     if (is_verified_promoter === 'true') {
       results = results.filter(r => r.is_verified_promoter);
@@ -1226,7 +1241,7 @@ router.patch('/profile', authenticateToken, async (req, res, next) => {
       favorite_drink: profile.favoriteDrink,
       gender: profile.gender ?? null,
       date_of_birth: profile.dateOfBirth,
-      id_document_url: profile.idDocumentUrl,
+      id_document_url: signedIdDocumentUrl(profile.idDocumentUrl),
       age_verified: deriveAgeVerifiedForApi(profile),
       verification_status: profile.verificationStatus,
       verification_rejection_note: profile.verificationRejectionNote,
@@ -1385,7 +1400,7 @@ router.patch('/:id', authenticateToken, async (req, res, next) => {
       favorite_drink: updated.favoriteDrink,
       gender: updated.gender ?? null,
       date_of_birth: updated.dateOfBirth,
-      id_document_url: updated.idDocumentUrl,
+      id_document_url: signedIdDocumentUrl(updated.idDocumentUrl),
       age_verified: deriveAgeVerifiedForApi(updated),
       verification_status: updated.verificationStatus,
       verification_rejection_note: updated.verificationRejectionNote,

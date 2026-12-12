@@ -176,9 +176,14 @@ export default function TicketCheckout() {
         reference: res.reference,
         accessCode: res.access_code,
         authorizationUrl: res.authorization_url,
-        onSuccess: (payload) => {
-          void completePaystackCheckout({ reference: res.reference, payload, queryClient });
-          navigate(createPageUrl('TicketSuccess'));
+        onSuccess: async (payload) => {
+          const done = await completePaystackCheckout({
+            reference: res.reference,
+            payload,
+            queryClient,
+            pollUntilFulfilled: true,
+          });
+          if (done?.fulfilled) navigate(createPageUrl('TicketSuccess'));
         },
         onCancel: () => toast.message('Checkout cancelled'),
       });

@@ -92,11 +92,17 @@ export async function createRefreshTokenRow(userId, refreshExpiry, tx = prisma) 
   return rawRefresh;
 }
 
-/** Atomically issue a new refresh token and revoke the old one (create before delete). */
+/**
+ * Issue a new refresh token. The presented token must already match a stored hash.
+ * A full session is shortened to 45s so a concurrent refresh of that same token
+ * can still be redeemed. A token already inside that window is deleted.
+ */
 export async function rotateRefreshToken(matchedRecord, refreshExpiry) {
   const userId = matchedRecord.userId;
   const rawRefresh = `${userId}.${uuidv4()}.${uuidv4()}`;
   const tokenLookup = hashTokenSha256Sync(rawRefresh);
+  const remainingMs = new Date(matchedRecord.expiresAt).getTime() - Date.now();
+  const alreadyGrace = remainingMs < 90_000;
 
   await prisma.$transaction(async (tx) => {
     await tx.refreshToken.create({
@@ -107,26 +113,15 @@ export async function rotateRefreshToken(matchedRecord, refreshExpiry) {
         expiresAt: refreshExpiry,
       },
     });
-    await tx.refreshToken.delete({ where: { id: matchedRecord.id } });
+    if (alreadyGrace) {
+      await tx.refreshToken.delete({ where: { id: matchedRecord.id } });
+    } else {
+      await tx.refreshToken.update({
+        where: { id: matchedRecord.id },
+        data: { expiresAt: new Date(Date.now() + 45_000) },
+      });
+    }
   });
 
   return rawRefresh;
-}
-
-/**
- * After a concurrent rotation, the presented token may already be deleted.
- * If this user has a refresh row created within graceMs, treat as rotation race
- * and return that row so the caller can rotate again and issue a fresh pair.
- */
-export async function findRecentRefreshTokenForUser(userId, graceMs = 45_000) {
-  if (!userId) return null;
-  const since = new Date(Date.now() - graceMs);
-  return prisma.refreshToken.findFirst({
-    where: {
-      userId,
-      expiresAt: { gt: new Date() },
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
 }

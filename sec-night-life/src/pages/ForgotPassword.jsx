@@ -12,6 +12,8 @@ export default function ForgotPassword() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [email, setEmail] = useState(searchParams.get('email') || '');
+  const roleParam = searchParams.get('role');
+  const role = roleParam === 'VENUE' || roleParam === 'USER' ? roleParam : undefined;
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -23,7 +25,10 @@ export default function ForgotPassword() {
     }
     setLoading(true);
     try {
-      await apiPost('/api/auth/forgot-password', { email: email.trim().toLowerCase() }, { skipAuth: true });
+      await apiPost('/api/auth/forgot-password', {
+        email: email.trim().toLowerCase(),
+        ...(role ? { role } : {}),
+      }, { skipAuth: true });
       setSent(true);
       toast.success('If an account exists, a password reset link has been sent.');
     } catch (err) {
@@ -41,6 +46,7 @@ export default function ForgotPassword() {
           <h1 className="text-2xl font-bold text-white mb-1">Forgot password?</h1>
           <p className="text-gray-400 text-sm text-center">
             Enter your email and we&apos;ll send you a reset link.
+            {role === 'VENUE' ? ' This resets the Business Owner password.' : role === 'USER' ? ' This resets the Party Goer password.' : ''}
           </p>
         </div>
 

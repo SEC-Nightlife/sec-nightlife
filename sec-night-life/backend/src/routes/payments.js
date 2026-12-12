@@ -61,7 +61,7 @@ import {
   buildHostedTableHostTicketSummary,
 } from '../lib/ticketMemberSummary.js';
 import { issueTicketAndNotify } from '../lib/issueTicket.js';
-import { issueEventTicketsFromPayment, ensureEventTicketsForPayment } from '../lib/issueEventTickets.js';
+import { issueEventTicketsFromPayment, ensureEventTicketsForPayment, adjustTicketSold } from '../lib/issueEventTickets.js';
 import { ensureVenueTableFulfillmentForPayment } from '../lib/ensureVenueTableFulfillment.js';
 import { reconcileTableInvitesOnJoin } from '../lib/hostedTableInvites.js';
 import { promoterUserIdFromMetadata, recordPromoterConversion } from '../lib/promoterAttribution.js';
@@ -115,6 +115,7 @@ import {
 } from '../lib/promotionPublishAfterPayment.js';
 import {
   abandonSupersededPendingPayments,
+  releaseStaleTicketReservations,
   buildPaystackInitializeBody,
 } from '../lib/paystackInitialize.js';
 import { netOfServiceFee, serviceFeeFromMeta } from '../lib/serviceFee.js';
@@ -180,6 +181,48 @@ async function paystackFetch(path, { method = 'GET', body } = {}) {
     throw err;
   }
   return data;
+}
+
+async function refundPaystackCharge(reference) {
+  try {
+    await paystackFetch('/refund', { method: 'POST', body: { transaction: reference } });
+    return true;
+  } catch (err) {
+    console.error('Paystack refund failed', reference, err?.message);
+    return false;
+  }
+}
+
+async function reserveInventoryForTicketPayment(reference, meta) {
+  const eventId = meta.event_id || meta.eventId;
+  const ticketTier = meta.ticket_tier_name || meta.ticketTierName;
+  const qty = Math.max(1, parseInt(String(meta.quantity || '1'), 10) || 1);
+  if (!eventId || !ticketTier) return { ok: true };
+  const reserved = await adjustTicketSold(prisma, String(eventId), String(ticketTier), qty);
+  if (!reserved.ok) return reserved;
+  const pay = await prisma.payment.findUnique({ where: { reference }, select: { metadata: true } });
+  const current = pay?.metadata && typeof pay.metadata === 'object' ? pay.metadata : {};
+  await prisma.payment.update({
+    where: { reference },
+    data: { metadata: { ...current, inventory_reserved: true, quantity: String(qty) } },
+  });
+  return { ok: true };
+}
+
+async function releaseInventoryForTicketPayment(reference) {
+  const pay = await prisma.payment.findUnique({ where: { reference }, select: { metadata: true } });
+  const meta = pay?.metadata && typeof pay.metadata === 'object' ? pay.metadata : {};
+  if (meta.inventory_reserved !== true) return;
+  const eventId = meta.event_id || meta.eventId;
+  const ticketTier = meta.ticket_tier_name || meta.ticketTierName;
+  const qty = Math.max(1, parseInt(String(meta.quantity || '1'), 10) || 1);
+  if (eventId && ticketTier) {
+    await adjustTicketSold(prisma, String(eventId), String(ticketTier), -qty);
+  }
+  await prisma.payment.update({
+    where: { reference },
+    data: { metadata: { ...meta, inventory_reserved: false } },
+  });
 }
 
 /**
@@ -297,6 +340,7 @@ async function applyReferenceSideEffects(reference, paystackData) {
     select: { metadata: true, userId: true, email: true, type: true, status: true, amount: true },
   });
   if (!priorPay) return;
+  if (priorPay.status === 'failed' && paystackData?.status !== 'success') return;
   const priorMeta = flattenPaymentMetadata(priorPay.metadata);
   if (priorMeta.side_effects_applied) {
     await runPaymentRepairPaths(reference, paystackData, { replayIncomplete: false });
@@ -312,19 +356,26 @@ async function applyReferenceSideEffects(reference, paystackData) {
 
   const metadata = flattenPaymentMetadata(mergePaymentMetadataFromVerify(priorMeta, paystackData));
 
-  const claimed = await prisma.payment.updateMany({
-    where: {
-      reference,
-      NOT: { metadata: { path: ['side_effects_applied'], equals: true } },
-    },
-    data: {
-      metadata: {
-        ...metadata,
-        side_effects_processing: true,
-        side_effects_processing_at: new Date().toISOString(),
-      },
-    },
-  });
+  const claimMetadata = {
+    ...metadata,
+    side_effects_processing: true,
+    side_effects_processing_at: new Date().toISOString(),
+  };
+  const staleBefore = new Date(Date.now() - SIDE_EFFECTS_PROCESSING_STALE_MS).toISOString();
+  const claimedCount = await prisma.$executeRawUnsafe(
+    `UPDATE payments
+     SET metadata = $1::jsonb
+     WHERE reference = $2
+       AND COALESCE(metadata->>'side_effects_applied', 'false') <> 'true'
+       AND (
+         COALESCE(metadata->>'side_effects_processing', 'false') <> 'true'
+         OR COALESCE(metadata->>'side_effects_processing_at', '') < $3
+       )`,
+    JSON.stringify(claimMetadata),
+    reference,
+    staleBefore,
+  );
+  const claimed = { count: Number(claimedCount) || 0 };
   if (claimed.count === 0) {
     const latest = await prisma.payment.findUnique({
       where: { reference },
@@ -786,6 +837,11 @@ async function applyReferenceSideEffects(reference, paystackData) {
       });
       if (!member) return;
       if (member.status === 'CONFIRMED') return;
+      const claimedMember = await tx.venueTableMember.updateMany({
+        where: { id: member.id, status: { not: 'CONFIRMED' } },
+        data: { status: 'CONFIRMED' },
+      });
+      if (claimedMember.count !== 1) return;
       const table = member.venueTable;
       const totalPaid = Number(amount || 0);
       const { secAmount, recipientAmount: venueAmount } = splitSecPlatform(totalPaid);
@@ -1618,8 +1674,8 @@ async function applyReferenceSideEffects(reference, paystackData) {
             const mem = await tx.hostedTableMember.findUnique({ where: { id: member.id } });
             if (!htRow || !mem || htRow.spotsRemaining <= 0) return;
             if (mem.status === 'GOING' && mem.paystackReference === reference) return;
-            await tx.hostedTableMember.update({
-              where: { id: member.id },
+            const claimedMember = await tx.hostedTableMember.updateMany({
+              where: { id: member.id, status: { not: 'GOING' } },
               data: {
                 status: 'GOING',
                 paystackReference: reference,
@@ -1630,14 +1686,24 @@ async function applyReferenceSideEffects(reference, paystackData) {
                   : {}),
               },
             });
-            const nextSpots = htRow.spotsRemaining - 1;
-            await tx.hostedTable.update({
-              where: { id: htRow.id },
-              data: {
-                spotsRemaining: { decrement: 1 },
-                ...(nextSpots <= 0 ? { status: 'FULL' } : {}),
-              },
+            if (claimedMember.count !== 1) return;
+            const claimedSpot = await tx.hostedTable.updateMany({
+              where: { id: htRow.id, spotsRemaining: { gt: 0 } },
+              data: { spotsRemaining: { decrement: 1 } },
             });
+            if (claimedSpot.count !== 1) {
+              await tx.hostedTableMember.update({
+                where: { id: member.id },
+                data: { status: mem.status, paystackReference: mem.paystackReference },
+              });
+              return;
+            }
+            if (htRow.spotsRemaining - 1 <= 0) {
+              await tx.hostedTable.update({
+                where: { id: htRow.id },
+                data: { status: 'FULL' },
+              });
+            }
             await reconcileTableInvitesOnJoin(tx, htRow.id, String(userId));
           });
           const memFresh = await prisma.hostedTableMember.findUnique({
@@ -1968,13 +2034,31 @@ async function applyReferenceSideEffects(reference, paystackData) {
     (type === 'ticket' || type === 'event') &&
     (metadata.ticket_tier_name || metadata.ticketTierName)
   ) {
-    await issueEventTicketsFromPayment(prisma, {
+    const issued = await issueEventTicketsFromPayment(prisma, {
       reference,
       userId,
       email,
       amount,
       metadata,
     });
+    if (issued?.reason === 'sold_out' || issued?.reason === 'sold_conflict') {
+      await refundPaystackCharge(reference);
+      await releaseInventoryForTicketPayment(reference);
+      await prisma.payment.updateMany({
+        where: { reference },
+        data: {
+          status: 'failed',
+          metadata: {
+            ...metadata,
+            inventory_reserved: false,
+            side_effects_applied: false,
+            side_effects_processing: false,
+            refunded_unsold: true,
+          },
+        },
+      });
+      return;
+    }
   }
 
   if (userId && (metadata.type === 'EVENT_ENTRANCE' || type === 'EVENT_ENTRANCE')) {
@@ -2786,6 +2870,7 @@ const initSchema = z.object({
   venue_id: z.union([z.string().min(1).max(64), z.null()]).optional(),
   event_id: z.union([z.string().min(1).max(64), z.null()]).optional(),
   metadata: z.record(z.any()).optional().nullable(),
+  return_in_app: z.boolean().optional(),
 });
 
 const payoutRecipientSchema = z.object({
@@ -3046,6 +3131,7 @@ router.post('/initialize', authenticateToken, async (req, res, next) => {
     }
 
     if (type === 'ticket' || type === 'event') {
+      await releaseStaleTicketReservations(prisma).catch(() => {});
       await abandonSupersededPendingPayments(prisma, {
         userId: req.userId,
         paymentType: PAYMENT_TYPES.includes(type) ? type : 'ticket',
@@ -3082,16 +3168,32 @@ router.post('/initialize', authenticateToken, async (req, res, next) => {
       },
     });
 
-    const paystackResp = await paystackFetch('/transaction/initialize', {
-      method: 'POST',
-      body: buildPaystackInitializeBody({
-        email,
-        amountInCents,
-        reference,
-        userId: req.userId,
+    if (type === 'ticket' || (type === 'event' && (meta.ticket_tier_name || meta.ticketTierName))) {
+      const reserved = await reserveInventoryForTicketPayment(reference, meta);
+      if (!reserved.ok) {
+        await prisma.payment.updateMany({ where: { reference, status: 'pending' }, data: { status: 'failed' } });
+        return res.status(400).json({ error: 'Not enough tickets available' });
+      }
+    }
+
+    let paystackResp;
+    try {
+      paystackResp = await paystackFetch('/transaction/initialize', {
+        method: 'POST',
+        body: buildPaystackInitializeBody({
+          email,
+          amountInCents,
+          reference,
+          userId: req.userId,
         metadata: { type, description: d.description, ...meta },
+        returnInApp: d.return_in_app === true,
       }),
     });
+    } catch (initErr) {
+      await releaseInventoryForTicketPayment(reference).catch(() => {});
+      await prisma.payment.updateMany({ where: { reference, status: 'pending' }, data: { status: 'failed' } });
+      throw initErr;
+    }
 
     res.json({
       reference,
@@ -3205,6 +3307,7 @@ router.post('/paystack/initialize', authenticateToken, async (req, res, next) =>
       });
     }
     if (type === 'ticket' || type === 'event') {
+      await releaseStaleTicketReservations(prisma).catch(() => {});
       await abandonSupersededPendingPayments(prisma, {
         userId: req.userId,
         paymentType: PAYMENT_TYPES.includes(type) ? type : 'ticket',
@@ -3218,16 +3321,31 @@ router.post('/paystack/initialize', authenticateToken, async (req, res, next) =>
     await prisma.transaction.create({
       data: { userId: req.userId, venueId: d.venue_id || null, eventId: d.event_id || null, amount: d.amount, currency: 'ZAR', type: 'paystack', status: 'pending', stripeId: reference, metadata: { provider: 'paystack', reference, description: d.description, ...meta } },
     });
-    const paystackResp = await paystackFetch('/transaction/initialize', {
-      method: 'POST',
-      body: buildPaystackInitializeBody({
-        email,
-        amountInCents,
-        reference,
-        userId: req.userId,
-        metadata: { type, description: d.description, ...meta },
-      }),
-    });
+    if (type === 'ticket' || (type === 'event' && (meta.ticket_tier_name || meta.ticketTierName))) {
+      const reserved = await reserveInventoryForTicketPayment(reference, meta);
+      if (!reserved.ok) {
+        await prisma.payment.updateMany({ where: { reference, status: 'pending' }, data: { status: 'failed' } });
+        return res.status(400).json({ error: 'Not enough tickets available' });
+      }
+    }
+    let paystackResp;
+    try {
+      paystackResp = await paystackFetch('/transaction/initialize', {
+        method: 'POST',
+        body: buildPaystackInitializeBody({
+          email,
+          amountInCents,
+          reference,
+          userId: req.userId,
+          metadata: { type, description: d.description, ...meta },
+          returnInApp: d.return_in_app === true,
+        }),
+      });
+    } catch (initErr) {
+      await releaseInventoryForTicketPayment(reference).catch(() => {});
+      await prisma.payment.updateMany({ where: { reference, status: 'pending' }, data: { status: 'failed' } });
+      throw initErr;
+    }
     res.json({ reference, authorization_url: paystackResp.data.authorization_url, access_code: paystackResp.data.access_code });
   } catch (err) {
     next(err);

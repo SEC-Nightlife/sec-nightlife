@@ -1614,6 +1614,7 @@ model Ticket {
   admittedBy User? @relation("TicketAdmittedBy", fields: [admittedByUserId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([eventId])
   @@index([promoterUserId])
   @@index([visibleUntil])
   @@index([eventStartsAt])

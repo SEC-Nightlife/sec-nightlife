@@ -1,4 +1,5 @@
 import { apiGet } from '@/api/client';
+import { Capacitor } from '@capacitor/core';
 import { toast } from 'sonner';
 
 const PAYSTACK_INLINE_SRC = 'https://js.paystack.co/v2/inline.js';
@@ -100,7 +101,31 @@ export async function launchPaystackInline({
     throw err;
   }
 
-  await loadPaystackScript();
+  if (Capacitor.isNativePlatform()) {
+    if (!authorizationUrl) {
+      const err = new Error('No payment URL returned');
+      toast.error(err.message);
+      throw err;
+    }
+    try {
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.open({ url: authorizationUrl, presentationStyle: 'fullscreen' });
+    } catch {
+      window.location.assign(authorizationUrl);
+    }
+    return { openedExternal: true };
+  }
+
+  try {
+    await loadPaystackScript();
+  } catch (loadErr) {
+    if (authorizationUrl) {
+      toast.message('Opening Paystack checkout…');
+      window.location.assign(authorizationUrl);
+      return { openedExternal: true };
+    }
+    throw loadErr;
+  }
   const PaystackPop = window.PaystackPop;
   const popup = new PaystackPop();
 

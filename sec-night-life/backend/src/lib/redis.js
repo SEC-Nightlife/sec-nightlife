@@ -152,3 +152,20 @@ export function createRedisRateLimitStore({ prefix = 'rl', windowMs = DEFAULT_RA
     },
   };
 }
+
+const loginFailureStore = createRedisRateLimitStore({
+  prefix: 'sec-rl-login-fail',
+  windowMs: DEFAULT_RATE_LIMIT_WINDOW_SEC * 1000,
+});
+
+export function getLoginFailureStore() {
+  return loginFailureStore;
+}
+
+/** Drop the short sign-in throttle after a successful password reset. */
+export async function clearLoginFailureLimits(email) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return;
+  const roles = ['USER', 'VENUE', 'FREELANCER', 'ADMIN', 'SUPER_ADMIN', 'MODERATOR', 'any'];
+  await Promise.all(roles.map((role) => loginFailureStore.resetKey(`${normalized}:${role}`)));
+}

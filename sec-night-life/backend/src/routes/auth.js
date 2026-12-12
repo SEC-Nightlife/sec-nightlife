@@ -13,11 +13,11 @@ import { validateUsernameFormat } from '../lib/username.js';
 import { createInAppNotification } from '../lib/inAppNotifications.js';
 import { isIdentityVerifiedStatus } from '../middleware/requireIdentityVerified.js';
 import { accountSuspendedError } from '../lib/safetyModerationNotify.js';
+import { privateDownloadUrl, signCloudinaryUrl } from '../lib/cloudinarySignedUrl.js';
+import { clearLoginFailureLimits } from '../lib/redis.js';
 import {
   createRefreshTokenRow,
   findRefreshTokenRecord,
-  findRecentRefreshTokenForUser,
-  parseRefreshTokenUserId,
   pruneUserRefreshTokens,
   revokeRefreshToken,
   rotateRefreshToken,
@@ -103,6 +103,11 @@ function userPayload(user, profileExtras = {}) {
 }
 
 /** Same shape as GET /api/users/filter for the signed-in user (AuthContext). */
+function signedIdDocumentUrl(raw) {
+  if (!raw) return null;
+  return privateDownloadUrl(raw) || signCloudinaryUrl(raw) || null;
+}
+
 function deriveAgeVerifiedForApi(profile) {
   if (!profile) return false;
   const st = profile.verificationStatus;
@@ -125,7 +130,7 @@ function formatUserProfileForMe(user, p) {
     favorite_drink: p.favoriteDrink,
     gender: p.gender ?? null,
     date_of_birth: p.dateOfBirth,
-    id_document_url: p.idDocumentUrl,
+    id_document_url: signedIdDocumentUrl(p.idDocumentUrl),
     age_verified: deriveAgeVerifiedForApi(p),
     verification_status: p.verificationStatus ?? 'pending',
     payment_setup_complete: p.paymentSetupComplete ?? false,
@@ -310,7 +315,8 @@ const refreshSchema = z.object({
 });
 
 const forgotPasswordSchema = z.object({
-  email: emailSchemaField
+  email: emailSchemaField,
+  role: z.enum(['USER', 'VENUE']).optional(),
 });
 
 const resendVerificationSchema = z.object({
@@ -372,16 +378,18 @@ function clearLoginOtpState() {
   return { loginOtpHash: null, loginOtpExpiry: null };
 }
 
+const OTP_BYPASS_BLOCKED_ROLES = new Set(['ADMIN', 'SUPER_ADMIN', 'MODERATOR']);
+
 /** App Store review demo accounts — skip email OTP after password (Guideline 2.1(a)). */
-function shouldBypassLoginOtp(email) {
+function shouldBypassLoginOtp(email, role) {
+  if (OTP_BYPASS_BLOCKED_ROLES.has(role)) return false;
   const normalized = normalizeEmail(email);
   if (!normalized) return false;
   const fromEnv = String(process.env.APP_REVIEW_OTP_BYPASS_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  const allowlist = new Set(['onyxwebsystems@gmail.com', ...fromEnv]);
-  return allowlist.has(normalized);
+  return fromEnv.includes(normalized);
 }
 
 function verifyLoginChallengeToken(rawToken) {
@@ -713,7 +721,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     // App Review demo: password-only login (no emailed OTP code required).
-    if (shouldBypassLoginOtp(user.email)) {
+    if (shouldBypassLoginOtp(user.email, user.role)) {
       await prisma.user.update({ where: { id: user.id }, data: clearLoginOtpState() });
       await audit({
         userId: user.id,
@@ -987,14 +995,9 @@ router.post('/refresh', async (req, res, next) => {
     }
     const { refreshToken: rawToken } = parsed.data;
 
-    let matched = await findRefreshTokenRecord(rawToken);
+    const matched = await findRefreshTokenRecord(rawToken);
     if (!matched) {
-      // Concurrent tab/app refresh often rotates the token first; heal within grace window.
-      const userIdHint = parseRefreshTokenUserId(rawToken);
-      matched = userIdHint ? await findRecentRefreshTokenForUser(userIdHint, 45_000) : null;
-      if (!matched) {
-        return res.status(401).json({ error: 'Invalid or expired refresh token' });
-      }
+      return res.status(401).json({ error: 'Invalid or expired refresh token' });
     }
 
     const user = await prisma.user.findUnique({
@@ -1058,11 +1061,14 @@ router.post('/forgot-password', async (req, res, next) => {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Valid email required' });
     }
-    const { email } = parsed.data;
+    const { email, role } = parsed.data;
 
-    const user = await prisma.user.findFirst({
-      where: { email, deletedAt: null }
+    const rows = await prisma.user.findMany({
+      where: { email, deletedAt: null },
     });
+    let user = null;
+    if (rows.length === 1) user = rows[0];
+    else if (role) user = rows.find((row) => row.role === role) || null;
     if (user) {
       const rawToken = generateSecureToken();
       const tokenHash = hashTokenSha256(rawToken);
@@ -1104,6 +1110,10 @@ router.post('/reset-password', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid input' });
     }
     const { token: rawToken, password } = parsed.data;
+    const trimmedPassword = password.trim();
+    if (trimmedPassword.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
 
     const tokenHash = hashTokenSha256(rawToken);
 
@@ -1118,14 +1128,20 @@ router.post('/reset-password', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid or expired reset token' });
     }
 
-    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-    await prisma.user.update({
+    const passwordHash = await bcrypt.hash(trimmedPassword, SALT_ROUNDS);
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, resetTokenHash: null, resetTokenExpiry: null }
+      data: {
+        passwordHash,
+        resetTokenHash: null,
+        resetTokenExpiry: null,
+        ...clearLoginOtpState(),
+      }
     });
 
     // Invalidate all existing refresh tokens on password reset
     await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
+    await clearLoginFailureLimits(user.email).catch(() => {});
 
     await audit({
       userId: user.id,
@@ -1135,7 +1151,8 @@ router.post('/reset-password', async (req, res, next) => {
       ipAddress: getIp(req)
     });
 
-    res.json({ message: 'Password reset successfully. Please sign in.' });
+    const payload = await buildLoginSuccessPayload(updated);
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -1326,7 +1343,7 @@ router.get('/me', async (req, res, next) => {
     if (!user) return res.status(401).json({ error: 'User not found' });
     const vStatus = await readVerificationStatusCompat(user.id);
     const canAdminDashboard = await canAccessAdminDashboard(user);
-    await ensureIdentityReminderNotification(user.id, vStatus);
+    void ensureIdentityReminderNotification(user.id, vStatus);
 
     let userProfile = null;
     try {

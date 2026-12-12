@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { asArray, buildPageUrl, createPageUrl } from '@/utils';
-import * as authService from '@/services/authService';
 import { dataService } from '@/services/dataService';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/api/client';
@@ -17,6 +16,7 @@ import {
   RotateCcw, Map, Ticket, DoorOpen,
 } from 'lucide-react';
 import VenueSecWallet from '@/components/wallet/VenueSecWallet';
+import { useAuth } from '@/lib/AuthContext';
 import { useActiveVenue } from '@/context/ActiveVenueContext';
 import VenueSwitcher from '@/components/business/VenueSwitcher';
 import AddStaffModal from '@/components/business/AddStaffModal';
@@ -114,26 +114,7 @@ function QuickAction({ icon: Icon, label, page, badge, staffCtx }) {
 export default function BusinessDashboard() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [user, setUser] = useState(null);
-  const [userProfile, setUserProfile] = useState(null);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const { user: u } = await authService.requireAuthOrLogin(window.location.href);
-        setUser(u);
-      } catch {
-        // requireAuthOrLogin redirects when no session remains
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (!user?.email) return;
-    dataService.User.filter({ created_by: user.email }).then((profiles) => {
-      setUserProfile(profiles?.[0] || null);
-    }).catch(() => {});
-  }, [user?.email]);
+  const { user } = useAuth();
 
   const { venues, activeVenue: venue, isLoading: venuesLoading, setActiveVenueId, refreshVenues } = useActiveVenue();
   const venueScope = useBusinessVenueScope();

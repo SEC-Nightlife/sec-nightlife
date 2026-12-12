@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { createPageUrl } from '@/utils';
 import * as authService from '@/services/authService';
 import { dataService } from '@/services/dataService';
@@ -262,6 +263,7 @@ function normalizeOptionalWebsite(value) {
 
 export default function VenueOnboarding() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const isEditMode = searchParams.get('edit') === '1';
   const isNewVenue = searchParams.get('new') === '1';
@@ -765,6 +767,9 @@ export default function VenueOnboarding() {
         });
       }
 
+      if (user?.id) {
+        await queryClient.invalidateQueries({ queryKey: ['biz-venues', user.id] });
+      }
       navigate(createPageUrl('BusinessDashboard'));
     } catch (error) {
       setError(error?.message || 'Failed to create venue. Please try again.');

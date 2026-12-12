@@ -44,7 +44,19 @@ export default function PaymentSuccess() {
   useEffect(() => {
     (async () => {
       try {
-        const ref = new URLSearchParams(window.location.search).get('ref');
+        const params = new URLSearchParams(window.location.search);
+        const ref = params.get('ref');
+        const returnToApp = params.get('app') === '1';
+        const inNativeApp = typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.();
+        if (returnToApp && !inNativeApp && ref) {
+          window.location.href = `secnightlife://open/PaymentSuccess?ref=${encodeURIComponent(ref)}`;
+          setMessage('Returning to the SEC Nightlife app…');
+          window.setTimeout(() => {
+            setStatus('failed');
+            setMessage('Open the SEC Nightlife app to finish. Your payment is tied to the account you used there.');
+          }, 1600);
+          return;
+        }
         if (!ref) {
           setStatus('failed');
           setMessage('Missing payment reference.');

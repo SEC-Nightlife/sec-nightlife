@@ -76,6 +76,13 @@ function getTokenStorage() {
 
 function getHeaders(includeAuth = true) {
   const headers = { 'Content-Type': 'application/json' };
+  try {
+    if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
+      headers['X-Sec-Native'] = '1';
+    }
+  } catch {
+    /* ignore */
+  }
   if (includeAuth) {
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;

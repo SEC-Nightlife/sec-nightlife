@@ -17,7 +17,7 @@ import {
   notifyReporterSafetyUpdate,
 } from '../lib/safetyModerationNotify.js';
 import { sendEmail, sendIdVerificationApprovedEmail } from '../lib/email.js';
-import { requireSuperAdmin } from '../middleware/complianceReviewer.js';
+import { callerIsSuperAdmin, requireSuperAdmin } from '../middleware/complianceReviewer.js';
 import { getPromotersLeaderboard } from '../lib/leaderboard.js';
 import { logger } from '../lib/logger.js';
 import { isIdentityVerifiedStatus } from '../middleware/requireIdentityVerified.js';
@@ -31,6 +31,17 @@ const WALLET_REMIND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 function normalizeEmail(email) {
   return (email || '').trim().toLowerCase();
+}
+
+async function verifyPaystackTransaction(reference) {
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!secret || !reference) return null;
+  const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+    headers: { Authorization: `Bearer ${secret}` },
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.status) return null;
+  return body.data || null;
 }
 
 function parseCreatedAtRange(from, to) {
@@ -263,8 +274,15 @@ async function computeMoneyRevenue(dateRange) {
   };
 }
 
-// All admin routes require authentication + admin role
-router.use(authenticateToken, requireAdmin); // SECURITY: admin-only zone
+// All admin routes require authentication + admin role.
+// Dashboard delegates may read. Mutations stay with real admins.
+router.use(authenticateToken, requireAdmin);
+router.use((req, res, next) => {
+  if (req.isDashboardDelegate && req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+});
 
 // ── Reports ───────────────────────────────────────────────────────────────
 
@@ -593,7 +611,7 @@ router.post('/users/:id/unsuspend', async (req, res, next) => {
   }
 });
 
-router.patch('/users/:id/role', async (req, res, next) => {
+router.patch('/users/:id/role', requireSuperAdmin, async (req, res, next) => {
   try {
     const { role } = z.object({
       role: z.enum(['USER', 'VENUE', 'FREELANCER', 'ADMIN', 'SUPER_ADMIN', 'MODERATOR'])
@@ -714,6 +732,9 @@ router.get('/payments', async (req, res, next) => {
     const { status, type, limit = 50, offset = 0, from, to, repair } = req.query;
     const wantRepair = String(repair || '') === '1' || String(repair || '').toLowerCase() === 'true';
     if (wantRepair) {
+      if (!(await callerIsSuperAdmin(req))) {
+        return res.status(403).json({ error: 'Super admin access required' });
+      }
       try {
         const { ensureEventTicketsForPayment } = await import('../lib/issueEventTickets.js');
         const stuckPending = await prisma.payment.findMany({
@@ -723,9 +744,15 @@ router.get('/payments', async (req, res, next) => {
           select: { reference: true },
         });
         await Promise.all(
-          stuckPending.map((p) =>
-            ensureEventTicketsForPayment(p.reference, { status: 'success' }).catch(() => null),
-          ),
+          stuckPending.map(async (p) => {
+            const verified = await verifyPaystackTransaction(p.reference);
+            if (verified?.status !== 'success') return null;
+            await prisma.payment.updateMany({
+              where: { reference: p.reference, status: 'pending' },
+              data: { status: 'success' },
+            });
+            return ensureEventTicketsForPayment(p.reference, verified).catch(() => null);
+          }),
         );
         const { repairMissingVenueTablePayouts } = await import('../lib/paystackPayout.js');
         await repairMissingVenueTablePayouts({ sinceDays: 30, limit: 20 }).catch(() => null);
@@ -1046,7 +1073,7 @@ router.get('/verification/users', async (req, res, next) => {
   }
 });
 
-router.get('/verification/users/:userId/id-document', async (req, res, next) => {
+router.get('/verification/users/:userId/id-document', requireSuperAdmin, async (req, res, next) => {
   try {
     const profile = await prisma.userProfile.findUnique({
       where: { userId: req.params.userId },

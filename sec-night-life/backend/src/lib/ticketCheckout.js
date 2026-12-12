@@ -75,6 +75,7 @@ export async function computeTicketCheckout(prisma, {
   quantity,
   selectedMenuItems = [],
   userId = null,
+  alreadyReserved = 0,
 }) {
   const qty = Math.max(1, parseInt(String(quantity), 10) || 1);
   const event = await prisma.event.findFirst({
@@ -103,7 +104,7 @@ export async function computeTicketCheckout(prisma, {
   const tier = tiers.find((t) => t.name === ticketTierName);
   if (!tier) return { ok: false, error: 'Ticket tier not found' };
 
-  const available = Number(tier.quantity) - (Number(tier.sold) || 0);
+  const available = Number(tier.quantity) - (Number(tier.sold) || 0) + Math.max(0, Number(alreadyReserved) || 0);
   if (available < qty) return { ok: false, error: 'Not enough tickets available' };
 
   const maxPerUser = parseMaxPerUser(tier);

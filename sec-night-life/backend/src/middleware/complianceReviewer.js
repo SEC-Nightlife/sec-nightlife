@@ -19,33 +19,31 @@ function isLegacyEnvSuperAdmin({ role, email, superAdminEmail }) {
  * are migrated.
  * SECURITY: email is fetched server-side from DB; never trust client claims.
  */
+export async function callerIsSuperAdmin(req) {
+  if (!req?.userId || !['ADMIN', 'SUPER_ADMIN'].includes(req.userRole)) return false;
+  const superAdminEmail = normalizeEmail(process.env.SUPER_ADMIN_EMAIL);
+  if (!superAdminEmail) return false;
+  const user = await prisma.user.findUnique({
+    where: { id: req.userId },
+    select: { email: true },
+  });
+  if (!user) return false;
+  return (
+    isRoleSuperAdmin(req.userRole) ||
+    isLegacyEnvSuperAdmin({ role: req.userRole, email: user.email, superAdminEmail })
+  );
+}
+
 export async function requireSuperAdmin(req, res, next) {
   if (!req.userId || !req.userRole) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  if (!['ADMIN', 'SUPER_ADMIN'].includes(req.userRole)) {
-    return res.status(403).json({ error: 'Super admin access required' });
-  }
-
-  const superAdminEmail = normalizeEmail(process.env.SUPER_ADMIN_EMAIL);
-  if (!superAdminEmail) {
+  if (!process.env.SUPER_ADMIN_EMAIL) {
     return res.status(500).json({ error: 'SUPER_ADMIN_EMAIL env var missing on server' });
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: req.userId },
-    select: { email: true }
-  });
-
-  if (
-    !user || !(
-      isRoleSuperAdmin(req.userRole) ||
-      isLegacyEnvSuperAdmin({ role: req.userRole, email: user.email, superAdminEmail })
-    )
-  ) {
+  if (!(await callerIsSuperAdmin(req))) {
     return res.status(403).json({ error: 'Super admin access required' });
   }
-
   next();
 }
 
@@ -89,12 +87,6 @@ export async function requireComplianceReviewer(req, res, next) {
   });
 
   if (reviewer) return next();
-
-  const delegate = await prisma.adminDashboardDelegate.findFirst({
-    where: { isActive: true, email: userEmail },
-  });
-
-  if (delegate) return next();
 
   return res.status(403).json({ error: 'Reviewer access required' });
 }

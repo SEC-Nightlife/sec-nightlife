@@ -102,6 +102,37 @@ export function planTierSoldUpdate(tiers, ticketTier, increment) {
   };
 }
 
+/** Compare-and-swap ticket sold counts. Positive delta reserves, negative releases. */
+export async function adjustTicketSold(db, eventId, ticketTier, delta) {
+  const change = Number(delta) || 0;
+  if (!eventId || !ticketTier || change === 0) return { ok: true };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const event = await db.event.findUnique({
+      where: { id: eventId },
+      select: { ticketTiers: true },
+    });
+    if (!event) return { ok: false, reason: 'event_not_found' };
+    let nextTiers;
+    if (change > 0) {
+      const planned = planTierSoldUpdate(event.ticketTiers, ticketTier, change);
+      if (!planned.ok) return planned;
+      nextTiers = planned.tiers;
+    } else {
+      const list = normalizeTicketTiers(event.ticketTiers);
+      const row = list.find((t) => t.name === ticketTier);
+      if (!row) return { ok: false, reason: 'tier_not_found' };
+      nextTiers = list.map((t) => (
+        t.name === ticketTier
+          ? { ...t, sold: Math.max(0, (Number(t.sold) || 0) + change) }
+          : t
+      ));
+    }
+    const wrote = await writeTierSoldIfUnchanged(db, eventId, event.ticketTiers, nextTiers);
+    if (wrote) return { ok: true };
+  }
+  return { ok: false, reason: 'sold_conflict' };
+}
+
 /** Write tier JSON only if it is still the snapshot we just read. */
 async function writeTierSoldIfUnchanged(tx, eventId, previousTiers, nextTiers) {
   const result = await tx.event.updateMany({
@@ -272,12 +303,14 @@ export async function issueEventTicketsFromPayment(db, {
   }
 
   const menuItems = parseTicketMenuItems(metadata);
+  const inventoryReserved = metadata.inventory_reserved === true;
   const checkout = await computeTicketCheckout(db, {
     eventId: event.id,
     ticketTierName: ticketTier,
     quantity: qty,
     selectedMenuItems: menuItems,
     userId,
+    alreadyReserved: inventoryReserved ? qty : 0,
   });
   const requiredNet = checkout.ok
     ? checkout.subtotal
@@ -296,7 +329,7 @@ export async function issueEventTicketsFromPayment(db, {
   }
 
   const toIssue = qty - existingCount;
-  const soldIncrement = skipSoldUpdate ? 0 : toIssue;
+  const soldIncrement = skipSoldUpdate || inventoryReserved ? 0 : toIssue;
 
   const payerEv = await db.user.findUnique({
     where: { id: String(userId) },

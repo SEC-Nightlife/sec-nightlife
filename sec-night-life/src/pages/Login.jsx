@@ -133,9 +133,13 @@ export default function Login() {
     return `${base}${base.includes('?') ? '&' : '?'}role=${encodeURIComponent(intent)}`;
   })();
 
-  const forgotHref = email.trim()
-    ? `${createPageUrl('ForgotPassword')}?email=${encodeURIComponent(email.trim())}`
-    : createPageUrl('ForgotPassword');
+  const forgotHref = (() => {
+    const params = new URLSearchParams();
+    if (email.trim()) params.set('email', email.trim());
+    if (!isStaffRole) params.set('role', consumerIntent === 'VENUE' ? 'VENUE' : 'USER');
+    const qs = params.toString();
+    return qs ? `${createPageUrl('ForgotPassword')}?${qs}` : createPageUrl('ForgotPassword');
+  })();
 
   const redirectAfterLogin = async () => {
     // Login/OTP already wrote session cache via cacheSessionAfterTokens — skip extra /me.

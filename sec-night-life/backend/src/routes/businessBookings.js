@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { cacheGetJson, cacheSetJson } from '../lib/redis.js';
 import { logger } from '../lib/logger.js';
@@ -2107,36 +2108,28 @@ router.get('/dashboard-booking-stats', authenticateToken, async (req, res, next)
     let ticketedTables = 0;
     if (eventIds.length) {
       try {
-        const soldTickets = await prisma.ticket.findMany({
+        ticketsSold = await prisma.ticket.count({
           where: {
             kind: 'EVENT_TICKET',
             eventId: { in: eventIds },
             hiddenFromHistoryAt: null,
             refundedAt: null,
           },
-          select: { paystackReference: true },
-          take: 20000,
         });
-        ticketsSold = soldTickets.length;
-        const ticketRefs = [
-          ...new Set(soldTickets.map((t) => basePaystackRef(t.paystackReference)).filter(Boolean)),
-        ];
-        if (ticketRefs.length) {
-          const ticketPayments = await prisma.payment.findMany({
-            where: {
-              reference: { in: ticketRefs },
-              status: 'success',
-              type: { in: ['ticket', 'event'] },
-            },
-            select: { amount: true, metadata: true },
-          });
-          ticketRevenueZar = roundZar(
-            ticketPayments.reduce(
-              (sum, p) => sum + netOfServiceFee(flattenPaymentMetadata(p.metadata), p.amount),
-              0,
-            ),
-          );
-        }
+        const ticketPayments = await prisma.payment.findMany({
+          where: {
+            status: 'success',
+            type: { in: ['ticket', 'event'] },
+            OR: venueIds.map((id) => ({ metadata: { path: ['venue_id'], equals: id } })),
+          },
+          select: { amount: true, metadata: true },
+        });
+        ticketRevenueZar = roundZar(
+          ticketPayments.reduce(
+            (sum, p) => sum + netOfServiceFee(flattenPaymentMetadata(p.metadata), p.amount),
+            0,
+          ),
+        );
         entranceFees = await prisma.ticket.count({
           where: {
             kind: 'EVENT_ENTRANCE',
@@ -2277,13 +2270,20 @@ async function computeVenueDashboardStats(venueIds, year) {
     }
 
     if (hostedIds.length) {
-      const goingMembers = await prisma.hostedTableMember.findMany({
-        where: { hostedTableId: { in: hostedIds }, status: 'GOING' },
-        select: { joinedAt: true },
-      });
-      for (const g of goingMembers) {
-        allTime.guests += 1;
-        bump(bucketMonth(g.joinedAt, year), 'guests');
+      const guestMonths = await prisma.$queryRaw`
+        SELECT
+          EXTRACT(YEAR FROM joined_at)::int AS year,
+          EXTRACT(MONTH FROM joined_at)::int AS month,
+          COUNT(*)::int AS guests
+        FROM hosted_table_members
+        WHERE hosted_table_id IN (${Prisma.join(hostedIds)})
+          AND status = 'GOING'
+        GROUP BY 1, 2
+      `;
+      for (const row of guestMonths) {
+        const guests = Number(row.guests) || 0;
+        allTime.guests += guests;
+        if (Number(row.year) === Number(year)) bump(Number(row.month), 'guests', guests);
       }
     }
   }
@@ -2291,21 +2291,25 @@ async function computeVenueDashboardStats(venueIds, year) {
   const allVenueTableIds = new Set();
   const venueTablesByMonth = Array.from({ length: 12 }, () => new Set());
 
-  const venueMembers = await prisma.venueTableMember.findMany({
-    where: {
-      status: 'CONFIRMED',
-      venueTable: { venueId: { in: venueIds } },
-    },
-    select: { venueTableId: true, paidAt: true, joinedAt: true },
-  });
-
-  for (const member of venueMembers) {
+  const venueGuestMonths = venueIds.length
+    ? await prisma.$queryRaw`
+    SELECT
+      EXTRACT(YEAR FROM COALESCE(m.paid_at, m.joined_at))::int AS year,
+      EXTRACT(MONTH FROM COALESCE(m.paid_at, m.joined_at))::int AS month,
+      m.venue_table_id AS "venueTableId"
+    FROM venue_table_members m
+    INNER JOIN venue_tables t ON t.id = m.venue_table_id
+    WHERE m.status = 'CONFIRMED'
+      AND t.venue_id IN (${Prisma.join(venueIds)})
+  `
+    : [];
+  for (const member of venueGuestMonths) {
     allVenueTableIds.add(member.venueTableId);
     allTime.guests += 1;
-    const at = member.paidAt || member.joinedAt;
-    const m = bucketMonth(at, year);
-    if (m) venueTablesByMonth[m - 1].add(member.venueTableId);
-    bump(bucketMonth(at, year), 'guests');
+    if (Number(member.year) !== Number(year)) continue;
+    const m = Number(member.month);
+    if (m >= 1 && m <= 12) venueTablesByMonth[m - 1].add(member.venueTableId);
+    bump(m, 'guests');
   }
 
   allTime.bookings = allEventTableIds.size + allVenueTableIds.size;
@@ -2316,56 +2320,57 @@ async function computeVenueDashboardStats(venueIds, year) {
 
   // Tickets sold + ticket revenue (gross) for venue events.
   if (eventIds.length) {
-    const tickets = await prisma.ticket.findMany({
-      where: {
-        kind: 'EVENT_TICKET',
-        eventId: { in: eventIds },
-        hiddenFromHistoryAt: null,
-        refundedAt: null,
-      },
-      select: { createdAt: true, paystackReference: true },
-      take: 20000,
-    });
-    allTime.ticketsSold = tickets.length;
-    for (const t of tickets) {
-      bump(bucketMonth(t.createdAt, year), 'ticketsSold');
+    const ticketMonths = await prisma.$queryRaw`
+      SELECT
+        EXTRACT(YEAR FROM created_at)::int AS year,
+        EXTRACT(MONTH FROM created_at)::int AS month,
+        COUNT(*)::int AS sold
+      FROM tickets
+      WHERE kind = 'EVENT_TICKET'
+        AND event_id IN (${Prisma.join(eventIds)})
+        AND hidden_from_history_at IS NULL
+        AND refunded_at IS NULL
+      GROUP BY 1, 2
+    `;
+    for (const row of ticketMonths) {
+      const sold = Number(row.sold) || 0;
+      allTime.ticketsSold += sold;
+      if (Number(row.year) === Number(year)) bump(Number(row.month), 'ticketsSold', sold);
     }
 
-    const ticketRefs = [
-      ...new Set(tickets.map((t) => basePaystackRef(t.paystackReference)).filter(Boolean)),
-    ];
-    if (ticketRefs.length) {
-      const ticketPayments = await prisma.payment.findMany({
-        where: {
-          reference: { in: ticketRefs },
-          status: 'success',
-          type: { in: ['ticket', 'event'] },
-        },
-        select: { amount: true, metadata: true, createdAt: true, reference: true },
-      });
-      for (const p of ticketPayments) {
-        const amt = netOfServiceFee(flattenPaymentMetadata(p.metadata), p.amount);
-        allTime.ticketRevenueZar += amt;
-        bump(bucketMonth(p.createdAt, year), 'ticketRevenueZar', amt);
-      }
+    const ticketPayments = await prisma.payment.findMany({
+      where: {
+        status: 'success',
+        type: { in: ['ticket', 'event'] },
+        OR: venueIds.map((id) => ({ metadata: { path: ['venue_id'], equals: id } })),
+      },
+      select: { amount: true, metadata: true, createdAt: true },
+    });
+    for (const p of ticketPayments) {
+      const amt = netOfServiceFee(flattenPaymentMetadata(p.metadata), p.amount);
+      allTime.ticketRevenueZar += amt;
+      bump(bucketMonth(p.createdAt, year), 'ticketRevenueZar', amt);
     }
   }
 
   // Entrance fees (EVENT_ENTRANCE tickets / bookings).
   if (eventIds.length) {
-    const entranceTickets = await prisma.ticket.findMany({
-      where: {
-        kind: 'EVENT_ENTRANCE',
-        eventId: { in: eventIds },
-        hiddenFromHistoryAt: null,
-        refundedAt: null,
-      },
-      select: { createdAt: true },
-      take: 10000,
-    });
-    allTime.entranceFees = entranceTickets.length;
-    for (const t of entranceTickets) {
-      bump(bucketMonth(t.createdAt, year), 'entranceFees');
+    const entranceMonths = await prisma.$queryRaw`
+      SELECT
+        EXTRACT(YEAR FROM created_at)::int AS year,
+        EXTRACT(MONTH FROM created_at)::int AS month,
+        COUNT(*)::int AS sold
+      FROM tickets
+      WHERE kind = 'EVENT_ENTRANCE'
+        AND event_id IN (${Prisma.join(eventIds)})
+        AND hidden_from_history_at IS NULL
+        AND refunded_at IS NULL
+      GROUP BY 1, 2
+    `;
+    for (const row of entranceMonths) {
+      const sold = Number(row.sold) || 0;
+      allTime.entranceFees += sold;
+      if (Number(row.year) === Number(year)) bump(Number(row.month), 'entranceFees', sold);
     }
   }
 
