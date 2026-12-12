@@ -35,10 +35,10 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 })
 
-// Chrome never finishes a lazy page opened directly if that import starts
-// while this file is still evaluating. Render on the next turn, after
-// evaluation, so a refresh of Events or the business dashboard can load.
-queueMicrotask(() => {
+// Chrome never finishes the first lazy page if its import starts in the same
+// task as this file (including a microtask). A new task lets that import finish,
+// so a direct open or refresh of Events or the business dashboard can load.
+setTimeout(() => {
   ReactDOM.createRoot(document.getElementById('root')).render(
     <ErrorBoundary>
       <App />
@@ -47,7 +47,7 @@ queueMicrotask(() => {
   requestAnimationFrame(() => {
     requestAnimationFrame(removeBootSplash)
   })
-})
+}, 0)
 
 void initNativeShell()
 void initPushNotifications()
