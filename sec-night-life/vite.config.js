@@ -27,7 +27,32 @@ export default defineConfig({
   logLevel: 'error',
   // Relative base so Capacitor Android/iOS WebViews resolve assets reliably.
   base: './',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'chrome-direct-import',
+      apply: 'build',
+      enforce: 'post',
+      generateBundle(_options, bundle) {
+        // Chrome never settles import() of a page chunk when that call sits in
+        // the app bundle. A string literal is a page chunk. Hand it to
+        // __secImport, which loads it from a fresh script in Chrome.
+        const wrapped = /\b[A-Za-z_$][\w$]*\(\(\)=>import\((["'][^"']+["'])\),__VITE_PRELOAD__(?:,import\.meta\.url)?\)/g
+        let replaced = 0
+        for (const item of Object.values(bundle)) {
+          if (item.type !== 'chunk' || typeof item.code !== 'string') continue
+          const next = item.code.replace(wrapped, '__secImport($1, import.meta.url)')
+          if (next !== item.code) {
+            replaced += 1
+            item.code = next
+          }
+        }
+        if (!replaced) {
+          throw new Error('chrome-direct-import did not find any wrapped imports')
+        }
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src')
@@ -42,11 +67,23 @@ export default defineConfig({
       output: {
         manualChunks(id, { getModuleInfo }) {
           const norm = id.replace(/\\/g, '/');
-          // Shared modules live outside the entry. A lazy page imports them
-          // back, and Chrome never finishes that loop when the page is opened
-          // directly. Only modules the entry already loads statically move,
-          // so the first download stays the same size.
+          // Chrome never settles import() when the imported page also imports
+          // the chunk that started it. The route map lives in "boot", which
+          // page chunks do not import. Shared modules stay in "app".
           if (!norm.includes('node_modules') && norm.includes('/src/') && !norm.endsWith('/src/main.jsx')) {
+            if (
+              norm.endsWith('/pages.config.js') ||
+              norm.endsWith('/App.jsx') ||
+              norm.endsWith('/Layout.jsx') ||
+              norm.endsWith('/pages/Home.jsx') ||
+              norm.endsWith('/pages/Login.jsx') ||
+              norm.endsWith('/pages/Register.jsx') ||
+              norm.endsWith('/components/legal/GuestAgeGate.jsx') ||
+              norm.endsWith('/components/legal/CookieNoticeBanner.jsx') ||
+              norm.endsWith('/lib/NavigationTracker.jsx')
+            ) {
+              return 'boot';
+            }
             if (reachedFromEntry(id, getModuleInfo)) return 'app';
           }
           if (!norm.includes('node_modules')) return;

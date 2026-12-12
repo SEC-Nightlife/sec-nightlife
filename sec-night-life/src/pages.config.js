@@ -1,4 +1,5 @@
-import { lazy } from 'react';
+import { createElement, useEffect, useState } from 'react';
+import RoutePageFallback from '@/components/RoutePageFallback';
 import __Layout from './Layout.jsx';
 import Home from './pages/Home.jsx';
 import Onboarding from './pages/Onboarding.jsx';
@@ -50,35 +51,60 @@ export function prefetchPage(pageName) {
 }
 
 function loadChunk(loader) {
+  // Chrome never settles import() when it starts in a microtask (Vite's
+  // preload helper, or Promise.resolve().then(loader)). Call the loader in
+  // this turn so a direct open or refresh can finish loading the page.
+  let pending;
+  try {
+    pending = loader();
+  } catch (err) {
+    pending = Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       const err = new Error('Loading chunk timed out');
       err.name = 'ChunkLoadError';
       reject(err);
     }, 8000);
-    Promise.resolve()
-      .then(loader)
-      .then((mod) => {
+    Promise.resolve(pending).then(
+      (mod) => {
         clearTimeout(timer);
         resolve(mod);
-      })
-      .catch((err) => {
+      },
+      (err) => {
         clearTimeout(timer);
         reject(err);
-      });
+      },
+    );
   });
 }
 
 function lazyPage(loader) {
-  return lazy(async () => {
-    try {
-      const mod = await loadChunk(loader);
-      return { default: mod.default };
-    } catch (err) {
-      if (isStaleChunkLoadError(err)) scheduleChunkReloadOnce();
-      throw err;
-    }
-  });
+  // React.lazy never paints the page in Chrome after this import resolves.
+  // Holding the component in state does.
+  return function LazyRoute(props) {
+    const [Comp, setComp] = useState(null);
+    const [error, setError] = useState(null);
+    useEffect(() => {
+      let live = true;
+      loadChunk(loader).then(
+        (mod) => {
+          if (live) setComp(() => mod.default);
+        },
+        (err) => {
+          if (!live) return;
+          if (isStaleChunkLoadError(err)) scheduleChunkReloadOnce();
+          setError(err);
+        },
+      );
+      return () => {
+        live = false;
+      };
+    }, []);
+    if (error) throw error;
+    if (!Comp) return createElement(RoutePageFallback);
+    return createElement(Comp, props);
+  };
 }
 
 const EAGER_IMPORTS = {
