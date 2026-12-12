@@ -17,6 +17,9 @@ export default defineConfig({
     }
   },
   build: {
+    // Chrome leaves a lazy route on the loading spinner when Vite injects
+    // modulepreload links for that route's chunks. Direct imports finish.
+    modulePreload: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {

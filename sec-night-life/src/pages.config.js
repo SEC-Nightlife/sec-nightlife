@@ -49,10 +49,30 @@ export function prefetchPage(pageName) {
   return loader().catch(() => {});
 }
 
+function loadChunk(loader) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error('Loading chunk timed out');
+      err.name = 'ChunkLoadError';
+      reject(err);
+    }, 8000);
+    Promise.resolve()
+      .then(loader)
+      .then((mod) => {
+        clearTimeout(timer);
+        resolve(mod);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 function lazyPage(loader) {
   return lazy(async () => {
     try {
-      const mod = await loader();
+      const mod = await loadChunk(loader);
       return { default: mod.default };
     } catch (err) {
       if (isStaleChunkLoadError(err)) scheduleChunkReloadOnce();
