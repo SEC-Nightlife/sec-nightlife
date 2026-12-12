@@ -35,14 +35,18 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 })
 
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>
-)
-
-requestAnimationFrame(() => {
-  requestAnimationFrame(removeBootSplash)
+// Chrome never finishes a lazy page opened directly if that import starts
+// while this file is still evaluating. Render on the next turn, after
+// evaluation, so a refresh of Events or the business dashboard can load.
+queueMicrotask(() => {
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  )
+  requestAnimationFrame(() => {
+    requestAnimationFrame(removeBootSplash)
+  })
 })
 
 void initNativeShell()
