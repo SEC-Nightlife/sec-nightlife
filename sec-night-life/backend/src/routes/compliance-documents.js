@@ -29,7 +29,7 @@ const documentStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED']);
 
 /**
  * Sets venue isVerified + complianceStatus from latest docs per type:
- * all four required types APPROVED, and if an OTHER exists its latest must be APPROVED.
+ * all four required types APPROVED. OTHER uploads are ignored.
  */
 async function recomputeVenueComplianceFromDocuments(venueId) {
   const requiredDocsLatestFirst = await prisma.complianceDocument.findMany({
@@ -47,14 +47,7 @@ async function recomputeVenueComplianceFromDocuments(venueId) {
     (t) => latestByType.get(t) === 'APPROVED'
   );
 
-  const otherLatest = await prisma.complianceDocument.findFirst({
-    where: { venueId, documentType: 'OTHER' },
-    orderBy: { uploadedAt: 'desc' },
-    select: { status: true }
-  });
-
-  const complete =
-    allRequiredApproved && (!otherLatest || otherLatest.status === 'APPROVED');
+  const complete = allRequiredApproved;
 
   await prisma.venue.update({
     where: { id: venueId },
@@ -101,7 +94,7 @@ router.get('/venue/:venueId/latest', authenticateToken, async (req, res, next) =
     if (venue.ownerUserId !== req.userId) return res.status(403).json({ error: 'Not authorized' });
 
     const docs = await prisma.complianceDocument.findMany({
-      where: { venueId: venue.id },
+      where: { venueId: venue.id, documentType: { in: REQUIRED_DOC_TYPES } },
       orderBy: { uploadedAt: 'desc' },
       select: {
         id: true,
@@ -115,11 +108,11 @@ router.get('/venue/:venueId/latest', authenticateToken, async (req, res, next) =
     const latestByType = new Map();
     for (const doc of docs) {
       if (!latestByType.has(doc.documentType)) latestByType.set(doc.documentType, doc);
-      if (latestByType.size >= REQUIRED_DOC_TYPES.length + 1) break;
+      if (latestByType.size >= REQUIRED_DOC_TYPES.length) break;
     }
 
     const result = {
-      documents: [...REQUIRED_DOC_TYPES, 'OTHER'].map((type) => {
+      documents: REQUIRED_DOC_TYPES.map((type) => {
         const doc = latestByType.get(type) || null;
         return {
           documentType: type,
@@ -463,56 +456,109 @@ router.delete('/admin/reviewers/:reviewerId', authenticateToken, requireSuperAdm
 // Super admin & active reviewer: pending documents list (flat; frontend can group by venue)
 router.get('/admin/pending-documents', authenticateToken, requireComplianceReviewer, async (req, res, next) => {
   try {
-    const docs = await prisma.complianceDocument.findMany({
-      where: { status: 'PENDING' },
-      orderBy: { uploadedAt: 'desc' },
-      include: {
-        venue: {
-          select: {
-            id: true,
-            name: true,
-            ownerUserId: true,
-          }
-        }
-      },
-      take: 200
+    const venues = await prisma.venue.findMany({
+      where: { deletedAt: null, complianceStatus: { not: 'approved' } },
+      select: { id: true, name: true, ownerUserId: true },
+      orderBy: { name: 'asc' },
+      take: 200,
     });
+    const venueIds = venues.map((v) => v.id);
+    const docs = venueIds.length
+      ? await prisma.complianceDocument.findMany({
+          where: { venueId: { in: venueIds }, documentType: { in: REQUIRED_DOC_TYPES } },
+          orderBy: { uploadedAt: 'desc' },
+        })
+      : [];
 
-    // Attach owner emails/names
-    const ownerIds = Array.from(new Set(docs.map((d) => d.venue.ownerUserId))).filter(Boolean);
-    const owners = await prisma.user.findMany({
-      where: { id: { in: ownerIds } },
-      select: { id: true, email: true, fullName: true }
-    });
+    const latestByVenueType = new Map();
+    for (const doc of docs) {
+      const key = `${doc.venueId}:${doc.documentType}`;
+      if (!latestByVenueType.has(key)) latestByVenueType.set(key, doc);
+    }
+
+    const ownerIds = Array.from(new Set(venues.map((v) => v.ownerUserId))).filter(Boolean);
+    const owners = ownerIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: ownerIds } },
+          select: { id: true, email: true, fullName: true },
+        })
+      : [];
     const ownersById = new Map(owners.map((o) => [o.id, o]));
 
-    const payload = await Promise.all(docs.map(async (d) => {
-      const owner = ownersById.get(d.venue.ownerUserId);
-      const isCloudinary = fileUrlLooksLikeCloudinary(d.fileUrl, process.env.CLOUDINARY_CLOUD_NAME);
-      const signedFileUrl = isCloudinary ? signCloudinaryUrl(d.fileUrl) : null;
-      const downloadUrl = isCloudinary ? privateDownloadUrl(d.fileUrl) : null;
-
+    const shapeDoc = (doc, venue, owner) => {
+      const isCloudinary = fileUrlLooksLikeCloudinary(doc.fileUrl, process.env.CLOUDINARY_CLOUD_NAME);
       return {
-        id: d.id,
-        documentType: d.documentType,
-        status: d.status,
-        uploadedAt: d.uploadedAt,
-        fileUrl: d.fileUrl,
-        signedFileUrl: signedFileUrl || null,
-        downloadUrl: downloadUrl || null,
-        fileName: d.fileName,
-        rejectionReason: d.rejectionReason,
+        id: doc.id,
+        documentType: doc.documentType,
+        status: doc.status,
+        uploadedAt: doc.uploadedAt,
+        fileUrl: doc.fileUrl,
+        signedFileUrl: isCloudinary ? signCloudinaryUrl(doc.fileUrl) : null,
+        downloadUrl: isCloudinary ? privateDownloadUrl(doc.fileUrl) : null,
+        fileName: doc.fileName,
+        rejectionReason: doc.rejectionReason,
         venue: {
-          id: d.venue.id,
-          name: d.venue.name,
+          id: venue.id,
+          name: venue.name,
           owner: owner
             ? { id: owner.id, email: owner.email, fullName: owner.fullName }
-            : { id: d.venue.ownerUserId }
-        }
+            : { id: venue.ownerUserId },
+        },
       };
-    }));
+    };
 
-    res.json({ pendingDocuments: payload });
+    const venueReviews = venues.map((venue) => {
+      const owner = ownersById.get(venue.ownerUserId);
+      const documents = REQUIRED_DOC_TYPES.map((type) => {
+        const doc = latestByVenueType.get(`${venue.id}:${type}`);
+        if (!doc) {
+          return {
+            id: null,
+            documentType: type,
+            status: 'MISSING',
+            uploadedAt: null,
+            fileUrl: null,
+            signedFileUrl: null,
+            downloadUrl: null,
+            fileName: null,
+            rejectionReason: null,
+          };
+        }
+        const shaped = shapeDoc(doc, venue, owner);
+        return {
+          id: shaped.id,
+          documentType: shaped.documentType,
+          status: shaped.status,
+          uploadedAt: shaped.uploadedAt,
+          fileUrl: shaped.fileUrl,
+          signedFileUrl: shaped.signedFileUrl,
+          downloadUrl: shaped.downloadUrl,
+          fileName: shaped.fileName,
+          rejectionReason: shaped.rejectionReason,
+        };
+      });
+      return {
+        venue: {
+          id: venue.id,
+          name: venue.name,
+          owner: owner
+            ? { id: owner.id, email: owner.email, fullName: owner.fullName }
+            : { id: venue.ownerUserId },
+        },
+        documents,
+      };
+    });
+
+    const pendingDocuments = [];
+    for (const group of venueReviews) {
+      for (const doc of group.documents) {
+        if (doc.status === 'PENDING' && doc.id) {
+          pendingDocuments.push({ ...doc, venue: group.venue });
+        }
+      }
+    }
+
+    res.json({ pendingDocuments, venueReviews });
   } catch (err) {
     next(err);
   }

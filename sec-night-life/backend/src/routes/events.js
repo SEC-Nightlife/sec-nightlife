@@ -1433,26 +1433,16 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     if (ended && event.status !== 'published' && !canManageEvents) {
       return res.status(404).json({ error: 'Event not found' });
     }
-    const [stats, attendance] = await Promise.all([
-      computeEventStats(event.id, event.hostingConfig),
-      loadAttendanceCountsByEventIds([event.id]),
-    ]);
+    const stats = await computeEventStats(event.id, event.hostingConfig);
     const payload = mapEventDetail(event, stats);
-    const counts = attendance.get(event.id) || {};
     payload.ended = ended;
     payload.can_manage_event = Boolean(canManageEvents);
-    payload.ticket_tiers = ticketTiersForViewer(payload.ticket_tiers, Boolean(canManageEvents));
-    if (canManageEvents) {
-      payload.attendee_count = counts.attendee_count ?? stats?.going_count ?? 0;
-      payload.tickets_sold = counts.tickets_sold ?? 0;
-      payload.admitted_count = counts.admitted_count ?? 0;
-    } else {
-      payload.attendee_count = undefined;
-      payload.tickets_sold = undefined;
-      payload.admitted_count = undefined;
-      payload.total_attending = undefined;
-      if (payload.stats) payload.stats = { ...payload.stats, going_count: undefined };
-    }
+    payload.ticket_tiers = ticketTiersForViewer(payload.ticket_tiers, false);
+    payload.attendee_count = undefined;
+    payload.tickets_sold = undefined;
+    payload.admitted_count = undefined;
+    payload.total_attending = undefined;
+    if (payload.stats) payload.stats = { ...payload.stats, going_count: undefined };
     if (req.userId) {
       try {
         payload.my_ticket_counts = await countUserEventTicketsByTier(prisma, {

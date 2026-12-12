@@ -276,10 +276,10 @@ export default function Login() {
         {step === 'otp' ? (
           <div className="space-y-4">
             <p className="text-sm text-gray-400 text-center">
-              We emailed a 6-digit sign-in code to <span className="text-white">{email}</span>
+              Your password was accepted. Enter the 6-digit code we emailed to <span className="text-white">{email}</span>.
             </p>
             <p className="text-xs text-gray-500 text-center">
-              Check your inbox and spam folder. The code expires in 10 minutes.
+              This is the last step. Your account is not locked. Check your inbox and spam folder. The code expires in 10 minutes.
             </p>
             <div className="flex justify-center">
               <InputOTP maxLength={6} value={otp} onChange={setOtp}>

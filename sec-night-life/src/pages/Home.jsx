@@ -10,7 +10,7 @@ import { prefetchPage } from '@/pages.config';
 import { useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { format, isToday, isTomorrow, isValid, parseISO } from 'date-fns';
 import { motion } from 'framer-motion';
-import { ChevronRight, Search, SlidersHorizontal, BadgeCheck, Trophy, Bell, Users, RefreshCw } from 'lucide-react';
+import { ChevronRight, Search, SlidersHorizontal, BadgeCheck, Trophy, Bell, Users, RefreshCw, Settings } from 'lucide-react';
 
 import FeaturedEventCard from '@/components/home/FeaturedEventCard';
 import VenueCard from '@/components/home/VenueCard';
@@ -925,16 +925,22 @@ export default function Home() {
                     </span>
                   ) : null}
                 </Link>
+                <Link
+                  to={createPageUrl('Settings')}
+                  className="sec-nav-icon sm:hidden"
+                  aria-label="Settings"
+                >
+                  <Settings size={18} strokeWidth={1.5} />
+                </Link>
                 <button
                   onClick={() => {
                     const ok = window.confirm('Sign out of SecNightlife?');
                     if (ok) logout();
                   }}
-                  className="sec-btn sec-btn-ghost h-9 px-2 sm:px-3.5 text-xs rounded-full"
+                  className="sec-btn sec-btn-ghost hidden sm:inline-flex h-9 px-3.5 text-xs rounded-full"
                   aria-label="Sign out"
                 >
-                  <span className="hidden sm:inline">Sign out</span>
-                  <span className="sm:hidden text-[10px]">Out</span>
+                  Sign out
                 </button>
               </>
             ) : (

@@ -53,8 +53,6 @@ function isVenueComplianceComplete(latestPayload) {
     const d = byType(t);
     if (!d || d.status !== 'APPROVED') return false;
   }
-  const other = byType('OTHER');
-  if (other?.id && other.status !== 'APPROVED') return false;
   return true;
 }
 
@@ -155,7 +153,6 @@ export default function BusinessDashboard() {
     { type: 'BUSINESS_REGISTRATION', label: 'Business Registration' },
     { type: 'HEALTH_CERTIFICATE', label: 'Health Certificate' },
     { type: 'TAX_CLEARANCE', label: 'Tax Clearance' },
-    { type: 'OTHER', label: 'Other' },
   ];
 
   const [complianceError, setComplianceError] = useState('');

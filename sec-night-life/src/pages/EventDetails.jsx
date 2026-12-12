@@ -473,13 +473,6 @@ export default function EventDetails() {
               { icon: Calendar, label: 'Date', value: getDateLabel() },
               { icon: Clock, label: 'Time', value: event.start_time || 'TBA' },
               { icon: MapPin, label: 'Location', value: venueLine },
-              ...(event.can_manage_event
-                ? [{
-                    icon: Users,
-                    label: eventEnded ? 'Attended' : 'Going',
-                    value: `${event.attendee_count ?? event.stats?.going_count ?? event.total_attending ?? 0} people`,
-                  }]
-                : []),
             ].map(({ icon: Icon, label, value }) => (
               <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{
@@ -506,14 +499,8 @@ export default function EventDetails() {
 
         {event.stats && tableTiers.length > 0 && (
           <div className="sec-card" style={{ padding: 16, marginBottom: 20 }}>
-            <h2 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--sec-text-primary)' }}>Tables & attendance</h2>
+            <h2 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12, color: 'var(--sec-text-primary)' }}>Tables</h2>
             <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--sec-text-muted)' }}>
-              {event.can_manage_event ? (
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <span>Going</span>
-                  <span style={{ color: 'var(--sec-text-primary)', fontWeight: 600 }}>{event.stats.going_count ?? 0}</span>
-                </div>
-              ) : null}
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <span>Hosted tables (all)</span>
                 <span style={{ color: 'var(--sec-text-primary)', fontWeight: 600 }}>{event.stats.hosted_tables}</span>
@@ -719,13 +706,9 @@ export default function EventDetails() {
                     <p style={{ fontWeight: 700, fontSize: 16, color: 'var(--sec-text-primary)', letterSpacing: '-0.01em' }}>
                       {money.format(tier.price)}
                     </p>
-                    {tier.sold_out || (tier.quantity != null && Number(tier.quantity) - (Number(tier.sold) || 0) <= 0) ? (
+                    {tier.sold_out ? (
                       <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', color: '#f87171' }}>
                         SOLD OUT
-                      </p>
-                    ) : event.can_manage_event && tier.quantity != null ? (
-                      <p style={{ fontSize: 11, color: 'var(--sec-text-muted)' }}>
-                        {Math.max(0, Number(tier.quantity) - (Number(tier.sold) || 0))} left
                       </p>
                     ) : null}
                   </div>
@@ -885,19 +868,11 @@ export default function EventDetails() {
       <div className="sec-bottom-bar sec-bottom-bar--responsive">
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', maxWidth: 960, margin: '0 auto' }}>
           {eventEnded ? (
-            <>
-              <div className="sec-bottom-bar__price">
-                <div className="sec-bottom-bar__price-label">Attended</div>
-                <div className="sec-bottom-bar__price-value">
-                  {event.attendee_count ?? event.stats?.going_count ?? event.total_attending ?? 0}
-                </div>
-              </div>
-              <div className="sec-bottom-bar__cta">
-                <button type="button" className="sec-btn sec-btn-full" disabled>
-                  This event has ended
-                </button>
-              </div>
-            </>
+            <div className="sec-bottom-bar__cta" style={{ width: '100%' }}>
+              <button type="button" className="sec-btn sec-btn-full" disabled>
+                This event has ended
+              </button>
+            </div>
           ) : event.event_format === 'TICKETING_ONLY' && event.ticket_tiers?.length > 0 ? (
             <>
               <div className="sec-bottom-bar__price">

@@ -8,6 +8,7 @@ import AdminEmptyState from './AdminEmptyState';
 
 export default function AdminComplianceDocumentsPanel({ complianceAccess, requestedVenueId }) {
   const [pendingDocuments, setPendingDocuments] = useState([]);
+  const [venueReviews, setVenueReviews] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [rejectReasons, setRejectReasons] = useState({});
   const [rejectErrors, setRejectErrors] = useState({});
@@ -31,8 +32,10 @@ export default function AdminComplianceDocumentsPanel({ complianceAccess, reques
     try {
       const res = await apiGet('/api/compliance-documents/admin/pending-documents');
       setPendingDocuments(res?.pendingDocuments || []);
+      setVenueReviews(res?.venueReviews || []);
     } catch {
       setPendingDocuments([]);
+      setVenueReviews([]);
     } finally {
       setPendingLoading(false);
     }
@@ -196,17 +199,18 @@ export default function AdminComplianceDocumentsPanel({ complianceAccess, reques
     }
   };
 
-  const grouped = pendingDocuments.reduce((acc, d) => {
-    const vid = d.venue.id;
-    if (!acc[vid]) acc[vid] = { venue: d.venue, docs: [] };
-    acc[vid].docs.push(d);
-    return acc;
-  }, {});
+  const grouped = venueReviews.length
+    ? venueReviews.map((group) => ({ venue: group.venue, docs: group.documents || [] }))
+    : Object.values(pendingDocuments.reduce((acc, d) => {
+        const vid = d.venue.id;
+        if (!acc[vid]) acc[vid] = { venue: d.venue, docs: [] };
+        acc[vid].docs.push(d);
+        return acc;
+      }, {}));
 
-  const groupedValues = Object.values(grouped);
   const visibleGroups = requestedVenueId
-    ? groupedValues.filter((g) => g.venue.id === requestedVenueId)
-    : groupedValues;
+    ? grouped.filter((g) => g.venue.id === requestedVenueId)
+    : grouped;
 
   return (
     <>
@@ -256,13 +260,13 @@ export default function AdminComplianceDocumentsPanel({ complianceAccess, reques
       <div className="space-y-4">
         <div className="space-y-2">
           <h3 className="font-semibold">Compliance review</h3>
-          <p className="text-xs text-[var(--sec-text-muted)]">Pending documents grouped by venue</p>
+          <p className="text-xs text-[var(--sec-text-muted)]">Required documents for venues that are not approved yet</p>
         </div>
 
         {pendingLoading ? (
           <AdminEmptyState message="Loading pending documents..." />
-        ) : pendingDocuments.length === 0 ? (
-          <AdminEmptyState message="No pending documents" />
+        ) : visibleGroups.length === 0 && !requestedVenueId ? (
+          <AdminEmptyState message="No venues waiting on compliance documents" />
         ) : (
           <div className="space-y-4">
             {requestedVenueId && visibleGroups.length === 0 && (
@@ -279,64 +283,74 @@ export default function AdminComplianceDocumentsPanel({ complianceAccess, reques
 
                 <div className="space-y-3">
                   {g.docs.map((doc) => {
+                    const missing = !doc.id || doc.status === 'MISSING';
+                    const pending = doc.status === 'PENDING';
                     const isPdf = (doc.fileName || '').toLowerCase().endsWith('.pdf') || (doc.fileUrl || '').toLowerCase().includes('.pdf');
-                    const rejectReason = rejectReasons[doc.id] || '';
-                    const rejectErr = rejectErrors[doc.id];
+                    const rejectReason = doc.id ? (rejectReasons[doc.id] || '') : '';
+                    const rejectErr = doc.id ? rejectErrors[doc.id] : null;
 
                     return (
-                      <div key={doc.id} className="p-3 rounded-lg border border-[#262629] bg-[#0A0A0B]/20 space-y-2">
+                      <div key={doc.id || doc.documentType} className="p-3 rounded-lg border border-[#262629] bg-[#0A0A0B]/20 space-y-2">
                         <div className="flex justify-between items-start gap-3">
                           <div style={{ minWidth: 0 }}>
                             <p className="font-medium">{doc.documentType.replace(/_/g, ' ')}</p>
                             <p className="text-xs text-[var(--sec-text-muted)]">
-                              Uploaded: {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : ''}
+                              {missing
+                                ? 'Missing'
+                                : `${doc.status === 'PENDING' ? 'Pending' : doc.status === 'APPROVED' ? 'Approved' : 'Rejected'}${doc.uploadedAt ? ` · ${new Date(doc.uploadedAt).toLocaleDateString()}` : ''}`}
                             </p>
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDocument({ ...doc, isPdf })}
-                          className="text-sm text-[var(--sec-accent)] flex items-center gap-1 min-h-[44px]"
-                        >
-                          {isPdf ? 'Preview PDF' : 'Preview document'} <ExternalLink size={14} />
-                        </button>
-
-                        <div className="flex gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            className="bg-[var(--sec-success)] text-black hover:opacity-90 min-h-[44px]"
-                            disabled={reviewingDocId === doc.id}
-                            onClick={() => handleReviewAction(doc.id, 'APPROVED')}
+                        {!missing && doc.fileUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDocument({ ...doc, isPdf })}
+                            className="text-sm text-[var(--sec-accent)] flex items-center gap-1 min-h-[44px]"
                           >
-                            {reviewingDocId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check size={16} />}
-                            Approve
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="border-red-500/50 text-red-500 min-h-[44px]"
-                            disabled={reviewingDocId === doc.id}
-                            onClick={() => handleReviewAction(doc.id, 'REJECTED')}
-                          >
-                            <X size={16} /> Reject
-                          </Button>
-                        </div>
+                            {isPdf ? 'Preview PDF' : 'Preview document'} <ExternalLink size={14} />
+                          </button>
+                        )}
 
-                        <div>
-                          <label className="text-xs text-[var(--sec-text-muted)]">Rejection reason</label>
-                          <textarea
-                            value={rejectReason}
-                            onChange={(e) => {
-                              setRejectReasons((prev) => ({ ...prev, [doc.id]: e.target.value }));
-                              setRejectErrors((prev) => ({ ...prev, [doc.id]: null }));
-                            }}
-                            className="w-full mt-1 p-2 rounded-lg bg-[#0A0A0B] border border-[#262629] text-sm"
-                            rows={2}
-                            placeholder="Required when rejecting..."
-                          />
-                          {rejectErr && <p className="text-xs text-red-500 mt-1">{rejectErr}</p>}
-                        </div>
+                        {pending && (
+                          <>
+                            <div className="flex gap-2 flex-wrap">
+                              <Button
+                                size="sm"
+                                className="bg-[var(--sec-success)] text-black hover:opacity-90 min-h-[44px]"
+                                disabled={reviewingDocId === doc.id}
+                                onClick={() => handleReviewAction(doc.id, 'APPROVED')}
+                              >
+                                {reviewingDocId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check size={16} />}
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="border-red-500/50 text-red-500 min-h-[44px]"
+                                disabled={reviewingDocId === doc.id}
+                                onClick={() => handleReviewAction(doc.id, 'REJECTED')}
+                              >
+                                <X size={16} /> Reject
+                              </Button>
+                            </div>
+
+                            <div>
+                              <label className="text-xs text-[var(--sec-text-muted)]">Rejection reason</label>
+                              <textarea
+                                value={rejectReason}
+                                onChange={(e) => {
+                                  setRejectReasons((prev) => ({ ...prev, [doc.id]: e.target.value }));
+                                  setRejectErrors((prev) => ({ ...prev, [doc.id]: null }));
+                                }}
+                                className="w-full mt-1 p-2 rounded-lg bg-[#0A0A0B] border border-[#262629] text-sm"
+                                rows={2}
+                                placeholder="Required when rejecting..."
+                              />
+                              {rejectErr && <p className="text-xs text-red-500 mt-1">{rejectErr}</p>}
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   })}

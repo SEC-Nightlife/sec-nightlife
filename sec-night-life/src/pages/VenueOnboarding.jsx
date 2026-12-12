@@ -730,8 +730,6 @@ export default function VenueOnboarding() {
         { documentType: 'BUSINESS_REGISTRATION', fileUrl: formData.cipc_document_url, fileName: 'cipc-registration.pdf' },
         { documentType: 'TAX_CLEARANCE', fileUrl: formData.sars_document_url, fileName: 'sars-documents.pdf' },
         { documentType: 'LIQUOR_LICENCE', fileUrl: formData.liquor_license_url, fileName: 'liquor-license.pdf' },
-        { documentType: 'OTHER', fileUrl: formData.director_id_url, fileName: 'director-id.pdf' },
-        { documentType: 'OTHER', fileUrl: formData.annual_returns_url, fileName: 'annual-returns.pdf' },
       ].filter((doc) => !!doc.fileUrl);
 
       if (createdVenue?.id && complianceUploads.length > 0) {
@@ -843,7 +841,7 @@ export default function VenueOnboarding() {
   };
 
   const hasComplianceDocs = () => {
-    return formData.cipc_document_url && formData.director_id_url && formData.sars_document_url && formData.annual_returns_url && formData.liquor_license_url && formData.liquor_license_expiry;
+    return formData.cipc_document_url && formData.sars_document_url && formData.liquor_license_url && formData.liquor_license_expiry;
   };
 
   const renderFileUpload = (field, label, required = false) => (
@@ -1460,7 +1458,6 @@ export default function VenueOnboarding() {
                     : 'Company registration document',
                   true,
                 )}
-                {renderFileUpload('director_id_url', 'Director / owner ID document', true)}
                 {renderFileUpload(
                   'sars_document_url',
                   formData.country_code === 'ZA'
@@ -1468,7 +1465,6 @@ export default function VenueOnboarding() {
                     : 'Tax registration document (e.g. SARS in South Africa)',
                   true,
                 )}
-                {renderFileUpload('annual_returns_url', 'Annual returns (or latest company filing)', true)}
                 {renderFileUpload('liquor_license_url', 'Valid liquor / alcohol licence', true)}
                 
                 <div>
