@@ -305,8 +305,6 @@ export default function Home() {
   const feedScopeState = useFeedScopeParams();
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [venueSectionInView, setVenueSectionInView] = useState(false);
-  const venuesSectionRef = useRef(null);
   const [selectedCity, setSelectedCity] = useState('all');
   const [selectedCityCountry, setSelectedCityCountry] = useState(null);
   const [selectedVenueType, setSelectedVenueType] = useState('all');
@@ -657,35 +655,7 @@ export default function Home() {
   }, [bootstrapTableItems, fallbackTableOfferings?.items]);
   const tablesLoading = bootstrapLoading || (bootstrapTableItems.length === 0 && fallbackTablesLoading);
 
-  useEffect(() => {
-    if (!guestBrowseReady) return undefined;
-    const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
-    const el = venuesSectionRef.current;
-    if (narrow || !el || typeof IntersectionObserver === 'undefined') {
-      setVenueSectionInView(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setVenueSectionInView(true);
-      },
-      { root: null, rootMargin: '480px 0px', threshold: 0 },
-    );
-    observer.observe(el);
-    const timer = window.setTimeout(() => setVenueSectionInView(true), 1200);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [guestBrowseReady]);
-
-  useEffect(() => {
-    if (showFilters) setVenueSectionInView(true);
-  }, [showFilters]);
-
-  const shouldLoadVenues = showFilters || selectedCity !== 'all' || venueSectionInView;
-
-  const { data: venues = [], isLoading: venuesLoading, isFetched: venuesFetched } = useQuery({
+  const { data: venues = [], isLoading: venuesLoading, isFetched: venuesFetched, isError: venuesError, refetch: refetchVenues } = useQuery({
     queryKey: ['all-venues', selectedCity, selectedCity === 'all' ? feedScopeState.key : selectedCityCountry],
     queryFn: async () => {
       const asList = (res) => (Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : []);
@@ -723,7 +693,7 @@ export default function Home() {
       return list;
     },
     staleTime: listStale,
-    enabled: guestBrowseReady && shouldLoadVenues,
+    enabled: guestBrowseReady,
   });
 
   const cities = [...new Set(venues.map(v => v.city).filter(Boolean))];
@@ -1386,7 +1356,7 @@ export default function Home() {
         </section>
 
         {/* ── Explore Venues ── */}
-        <section ref={venuesSectionRef} style={{ marginBottom: 24 }}>
+        <section style={{ marginBottom: 24 }}>
           <div style={{ marginBottom: 16 }}>
             <span className="sec-label">Directory</span>
             <h2 style={{ fontSize: 19, fontWeight: 600, color: 'var(--sec-text-primary)', margin: '4px 0 16px', letterSpacing: '-0.02em' }}>
@@ -1480,7 +1450,16 @@ export default function Home() {
             </div>
           )}
 
-          {venuesFetched && !venuesLoading && filteredVenues.length === 0 && (
+          {venuesError && (
+            <p style={{ fontSize: 14, color: 'var(--sec-text-muted)', margin: '8px 0 0' }}>
+              Could not load venues.{' '}
+              <button type="button" onClick={() => refetchVenues()} style={{ color: 'var(--sec-text-secondary)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }}>
+                Try again
+              </button>
+            </p>
+          )}
+
+          {venuesFetched && !venuesLoading && !venuesError && filteredVenues.length === 0 && (
             <p style={{ fontSize: 14, color: 'var(--sec-text-muted)', margin: '8px 0 0' }}>
               {searchQuery.trim() || selectedVenueType !== 'all' || selectedCity !== 'all'
                 ? 'No venues match your search.'

@@ -157,7 +157,7 @@ app.use(cors({
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   // Home promotions feed sends x-session-id; preflight fails if not listed (feed appeared empty on Vercel).
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-session-id'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-session-id', 'x-sec-native'],
 }));
 
 // Paystack webhooks — raw body required for HMAC signature verification

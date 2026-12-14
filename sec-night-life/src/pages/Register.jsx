@@ -111,7 +111,7 @@ export default function Register() {
         });
         setUsernameCheck(res.available ? 'ok' : 'taken');
       } catch {
-        setUsernameCheck(null);
+        setUsernameCheck('unavailable');
       }
     }, 500);
     return () => clearTimeout(t);
@@ -120,7 +120,9 @@ export default function Register() {
   const usernameBlocking =
     !normalizedUsername ||
     normalizedUsername.length < 3 ||
-    usernameCheck !== 'ok';
+    usernameCheck === 'loading' ||
+    usernameCheck === 'taken' ||
+    usernameCheck === 'invalid';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -193,7 +195,13 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[#0A0A0B]">
+    <div
+      className="min-h-screen flex items-start justify-center px-4 bg-[#0A0A0B]"
+      style={{
+        paddingTop: 'max(2rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(7rem, calc(5rem + env(safe-area-inset-bottom)))',
+      }}
+    >
       <div className="w-full max-w-app md:max-w-app-md">
         <div className="flex flex-col items-center mb-6">
           <SecLogo size={96} asset="transparent" className="mb-4" />
@@ -293,6 +301,9 @@ export default function Register() {
               )}
               {usernameCheck === 'invalid' && (
                 <span className="text-amber-500">3–30 characters, letters, numbers, underscores only</span>
+              )}
+              {usernameCheck === 'unavailable' && (
+                <span className="text-amber-500">Could not check that username. You can still create the account.</span>
               )}
             </div>
           </div>

@@ -157,7 +157,7 @@ export default function VenueProfile() {
   const canFetchOwnedVenue = authReady && !!currentUser?.id && !venueIdFromUrl;
   const venueQueryEnabled = Boolean(venueIdFromUrl || canFetchOwnedVenue);
 
-  const { data: venue, isLoading: venueLoading, isFetching: venueFetching } = useQuery({
+  const { data: venue, isLoading: venueLoading, isFetching: venueFetching, isError: venueLoadFailed, refetch: refetchVenue } = useQuery({
     queryKey: ['venue', venueIdFromUrl, currentUser?.id, 'profile'],
     queryFn: async () => {
       if (venueIdFromUrl) {
@@ -296,6 +296,19 @@ export default function VenueProfile() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="w-12 h-12 rounded-full border-2 border-[var(--sec-accent)] border-t-transparent animate-spin" />
+      </div>
+    );
+  }
+
+  if (venueLoadFailed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <h2 className="text-xl font-bold mb-2">Could not load this venue</h2>
+          <button type="button" onClick={() => refetchVenue()} style={{ color: 'var(--sec-accent)', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}>
+            Try again
+          </button>
+        </div>
       </div>
     );
   }

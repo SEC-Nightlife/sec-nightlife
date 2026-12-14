@@ -134,7 +134,7 @@ export default function EventDetails() {
     }
   }, [isHostedSource, hostedTable, eventId, navigate]);
 
-  const { data: event, isLoading } = useQuery({
+  const { data: event, isLoading, isError: eventLoadFailed, refetch: refetchEvent } = useQuery({
     queryKey: ['event', eventId],
     queryFn: () => apiGet(`/api/events/${eventId}`),
     enabled: !!eventId && !isHostedSource,
@@ -257,6 +257,19 @@ export default function EventDetails() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--sec-bg-base)' }}>
         <div className="sec-spinner" />
+      </div>
+    );
+  }
+
+  if (eventLoadFailed) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--sec-bg-base)' }}>
+        <div style={{ textAlign: 'center' }}>
+          <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>Could not load this event</h2>
+          <button type="button" onClick={() => refetchEvent()} className="sec-link" style={{ color: 'var(--sec-text-secondary)', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}>
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
