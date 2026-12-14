@@ -203,24 +203,26 @@ async function canAccessAdminDashboard(user) {
 
 async function ensureIdentityReminderNotification(userId, verificationStatus) {
   if (!userId || isIdentityVerifiedStatus(verificationStatus)) return;
-  // One-time reminder only: if it ever exists in either table, do not create again.
-  const [existingInApp, existingLegacy] = await Promise.all([
-    prisma.inAppNotification.findFirst({
+  try {
+    // One-time reminder only: if it ever exists in either table, do not create again.
+    // Sequential on purpose: production Prisma uses connection_limit=1, so two
+    // parallel queries only queue on the same Neon socket.
+    const existingInApp = await prisma.inAppNotification.findFirst({
       where: {
         userId,
         type: 'IDENTITY_VERIFICATION_REMINDER',
       },
       select: { id: true },
-    }),
-    prisma.notification.findFirst({
+    });
+    if (existingInApp) return;
+    const existingLegacy = await prisma.notification.findFirst({
       where: {
         userId,
         type: 'IDENTITY_VERIFICATION_REMINDER',
       },
       select: { id: true },
-    }),
-  ]);
-  if (!existingInApp && !existingLegacy) {
+    });
+    if (existingLegacy) return;
     await createInAppNotification({
       userId,
       type: 'IDENTITY_VERIFICATION_REMINDER',
@@ -228,6 +230,14 @@ async function ensureIdentityReminderNotification(userId, verificationStatus) {
       body: 'Add your date of birth and accept the Age Verification Declaration in Profile Setup to unlock tables and payments.',
       referenceId: '/ProfileSetup',
       referenceType: 'ROUTE',
+    });
+  } catch (err) {
+    // Reminder is best-effort. A dropped Neon connection must not fail login or /me,
+    // and must not surface as an unhandled rejection on serverless.
+    logger.warn('identity reminder notification skipped', {
+      userId,
+      code: err?.code,
+      message: err?.message,
     });
   }
 }
@@ -1358,7 +1368,9 @@ router.get('/me', async (req, res, next) => {
     if (!user) return res.status(401).json({ error: 'User not found' });
     const vStatus = await readVerificationStatusCompat(user.id);
     const canAdminDashboard = await canAccessAdminDashboard(user);
-    void ensureIdentityReminderNotification(user.id, vStatus);
+    // Finish before the response. A floating query is frozen when the Vercel
+    // invocation ends, which closes the Neon connection mid-query.
+    await ensureIdentityReminderNotification(user.id, vStatus);
 
     let userProfile = null;
     try {
@@ -1376,8 +1388,15 @@ router.get('/me', async (req, res, next) => {
         user_profile: userProfile,
       }),
     );
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired token' });
+  } catch (err) {
+    if (
+      err?.name === 'JsonWebTokenError' ||
+      err?.name === 'TokenExpiredError' ||
+      err?.name === 'NotBeforeError'
+    ) {
+      return res.status(401).json({ error: 'Invalid or expired token' });
+    }
+    return next(err);
   }
 });
 
