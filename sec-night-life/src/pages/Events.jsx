@@ -14,6 +14,7 @@ import PosterFrame, { GRID_POSTER_MAX_HEIGHT, posterSlotWidth } from '@/componen
 import { useContentCities, mergeCityLabels } from '@/hooks/useContentCities';
 import { useFeedScopeParams } from '@/hooks/useFeedScope';
 import FeedScopeToggle from '@/components/location/FeedScopeToggle';
+import { countryName } from '@/lib/countries';
 import { useMoney } from '@/hooks/useMoney';
 
 /** Lowest paid option: ticket tiers and/or door entrance (matches EventCard pricing). */
@@ -58,10 +59,33 @@ export default function Events() {
   );
   const scopeKey = new URLSearchParams(scopeParams).toString();
 
-  const { data: events = [], isLoading } = useQuery({
+  const { data: eventList, isLoading } = useQuery({
     queryKey: ['events', scopeKey],
-    queryFn: () => dataService.Event.filter({ status: 'published', ...scopeParams }, 'date', 100),
+    queryFn: async () => {
+      const params = new URLSearchParams({ status: 'published', sort: 'date', limit: '100', scope_meta: '1' });
+      for (const [key, value] of Object.entries(scopeParams)) {
+        if (value != null && value !== '') params.set(key, String(value));
+      }
+      const res = await apiGet(`/api/events/filter?${params.toString()}`);
+      if (Array.isArray(res)) {
+        return { items: res, feedScope: null, requestedScope: null, widened: false, countryCode: null };
+      }
+      return {
+        items: Array.isArray(res?.items) ? res.items : [],
+        feedScope: res?.feedScope || null,
+        requestedScope: res?.requestedScope || null,
+        widened: Boolean(res?.widened),
+        countryCode: res?.countryCode || null,
+      };
+    },
   });
+  const events = eventList?.items || [];
+  const eventsCountryLabel = countryName(eventList?.countryCode || feedScope.countryCode) || 'your country';
+  const eventsWidenedMessage = eventList?.widened
+    ? eventList.feedScope === 'national'
+      ? `Nothing near you yet — showing all of ${eventsCountryLabel}.`
+      : `Nothing in ${eventList.requestedScope === 'national' ? eventsCountryLabel : 'your area'} yet — showing events worldwide.`
+    : null;
 
   const { data: communityHostedRaw = [] } = useQuery({
     queryKey: ['community-hosted-events', scopeKey],
@@ -338,6 +362,23 @@ export default function Events() {
 
       {/* ── Content ── */}
       <div style={{ padding: '24px 20px' }}>
+
+        {eventsWidenedMessage ? (
+          <div
+            role="status"
+            style={{
+              marginBottom: 18,
+              padding: '10px 14px',
+              borderRadius: 12,
+              fontSize: 13,
+              color: 'var(--sec-text-secondary)',
+              background: 'var(--sec-bg-card)',
+              border: '1px solid var(--sec-border)',
+            }}
+          >
+            {eventsWidenedMessage}
+          </div>
+        ) : null}
 
         {interestedEventRows.length > 0 && (
           <section style={{ marginBottom: 36 }}>

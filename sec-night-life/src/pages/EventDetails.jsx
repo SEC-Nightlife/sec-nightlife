@@ -45,13 +45,14 @@ export default function EventDetails() {
   const [promoterBanner, setPromoterBanner] = useState(null);
   const [seatingViewerOpen, setSeatingViewerOpen] = useState(false);
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const eventId = urlParams.get('id');
-  const refPromoterId = urlParams.get('ref');
-  const source = urlParams.get('source');
+  const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+  const pickParam = (key) => searchParams.get(key) || urlParams.get(key);
+  const eventId = pickParam('id');
+  const refPromoterId = pickParam('ref');
+  const source = pickParam('source');
   const isHostedSource = source === 'hosted';
-  const autoJoin = urlParams.get('join');
-  const checkoutParam = urlParams.get('checkout');
+  const autoJoin = pickParam('join');
+  const checkoutParam = pickParam('checkout');
 
   useEffect(() => {
     if (authUser) setUser(authUser);

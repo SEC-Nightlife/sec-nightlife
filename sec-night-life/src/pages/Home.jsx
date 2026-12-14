@@ -659,8 +659,9 @@ export default function Home() {
 
   useEffect(() => {
     if (!guestBrowseReady) return undefined;
+    const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
     const el = venuesSectionRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
+    if (narrow || !el || typeof IntersectionObserver === 'undefined') {
       setVenueSectionInView(true);
       return undefined;
     }
@@ -668,10 +669,14 @@ export default function Home() {
       ([entry]) => {
         if (entry?.isIntersecting) setVenueSectionInView(true);
       },
-      { rootMargin: '120px 0px' },
+      { root: null, rootMargin: '480px 0px', threshold: 0 },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    const timer = window.setTimeout(() => setVenueSectionInView(true), 1200);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
   }, [guestBrowseReady]);
 
   useEffect(() => {
@@ -680,17 +685,42 @@ export default function Home() {
 
   const shouldLoadVenues = showFilters || selectedCity !== 'all' || venueSectionInView;
 
-  const { data: venues = [] } = useQuery({
+  const { data: venues = [], isLoading: venuesLoading, isFetched: venuesFetched } = useQuery({
     queryKey: ['all-venues', selectedCity, selectedCity === 'all' ? feedScopeState.key : selectedCityCountry],
-    queryFn: () => {
-      const params = new URLSearchParams({ limit: '72' });
-      if (selectedCity && selectedCity !== 'all') {
-        params.set('city', selectedCity);
-        if (selectedCityCountry) params.set('country_code', selectedCityCountry);
-      } else {
-        for (const [k, v] of Object.entries(feedScopeState.params)) params.set(k, v);
+    queryFn: async () => {
+      const asList = (res) => (Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : []);
+      const load = async (scopeParams) => {
+        const params = new URLSearchParams({ limit: '72' });
+        if (selectedCity && selectedCity !== 'all') {
+          params.set('city', selectedCity);
+          if (selectedCityCountry) params.set('country_code', selectedCityCountry);
+        } else {
+          for (const [k, v] of Object.entries(scopeParams)) {
+            if (v != null && v !== '') params.set(k, String(v));
+          }
+        }
+        return asList(await apiGet(`/api/venues?${params.toString()}`));
+      };
+      const widenScope = (scopeParams) => {
+        if (scopeParams.feed_scope === 'local') {
+          const next = { feed_scope: 'national' };
+          if (scopeParams.country_code) next.country_code = scopeParams.country_code;
+          return next;
+        }
+        if (scopeParams.feed_scope === 'national') return { feed_scope: 'worldwide' };
+        return null;
+      };
+      let scopeParams = { ...feedScopeState.params };
+      let list = await load(scopeParams);
+      if (!selectedCity || selectedCity === 'all') {
+        while (list.length === 0) {
+          const next = widenScope(scopeParams);
+          if (!next) break;
+          scopeParams = next;
+          list = await load(scopeParams);
+        }
       }
-      return apiGet(`/api/venues?${params.toString()}`);
+      return list;
     },
     staleTime: listStale,
     enabled: guestBrowseReady && shouldLoadVenues,
@@ -1448,6 +1478,14 @@ export default function Home() {
                 {otherVenues.slice(0, 6).map(v => <VenueCard key={v.id} venue={v} />)}
               </div>
             </div>
+          )}
+
+          {venuesFetched && !venuesLoading && filteredVenues.length === 0 && (
+            <p style={{ fontSize: 14, color: 'var(--sec-text-muted)', margin: '8px 0 0' }}>
+              {searchQuery.trim() || selectedVenueType !== 'all' || selectedCity !== 'all'
+                ? 'No venues match your search.'
+                : 'No venues in this area yet.'}
+            </p>
           )}
         </section>
       </div>

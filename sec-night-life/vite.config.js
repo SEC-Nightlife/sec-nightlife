@@ -102,7 +102,14 @@ export default defineConfig({
       },
     },
   },
+  optimizeDeps: {
+    // The Capacitor copy under android/ and ios/ is a built site, not source.
+    entries: ['index.html'],
+  },
   server: {
+    watch: {
+      ignored: ['**/android/**', '**/ios/**', '**/dist/**'],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:4000',

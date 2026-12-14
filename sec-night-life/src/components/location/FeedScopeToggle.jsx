@@ -19,13 +19,17 @@ export default function FeedScopeToggle({ compact = false }) {
       role="radiogroup"
       aria-label="Show content from"
       style={{
-        display: 'inline-flex',
+        display: 'flex',
+        width: compact ? 'auto' : '100%',
+        flex: compact ? '1 1 auto' : '1 1 280px',
+        minWidth: 0,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
         padding: 3,
         gap: 2,
         borderRadius: 999,
         background: 'var(--sec-bg-card)',
         border: '1px solid var(--sec-border)',
-        maxWidth: '100%',
       }}
     >
       {OPTIONS.map(({ value, icon: Icon }) => {
@@ -40,10 +44,13 @@ export default function FeedScopeToggle({ compact = false }) {
             title={label}
             onClick={() => setFeedScope(value)}
             style={{
-              display: 'inline-flex',
+              display: 'flex',
+              flex: '1 1 0',
+              minWidth: 0,
               alignItems: 'center',
-              gap: 5,
-              padding: compact ? '6px 9px' : '7px 12px',
+              justifyContent: 'center',
+              gap: 4,
+              padding: compact ? '6px 6px' : '7px 8px',
               borderRadius: 999,
               fontSize: 12,
               fontWeight: 600,
@@ -54,8 +61,10 @@ export default function FeedScopeToggle({ compact = false }) {
               cursor: 'pointer',
             }}
           >
-            <Icon size={13} strokeWidth={2} />
-            {compact && !active ? null : <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
+            <Icon size={13} strokeWidth={2} style={{ flexShrink: 0 }} />
+            {compact && !active ? null : (
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+            )}
           </button>
         );
       })}

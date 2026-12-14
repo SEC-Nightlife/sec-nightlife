@@ -34,7 +34,7 @@ import {
 } from '../lib/feedBoost.js';
 import crypto from 'crypto';
 import { DEFAULT_COUNTRY_CODE, normalizeCountryCode, zoneOf } from '../lib/timezone.js';
-import { resolveFeedScope, scopeWhere } from '../lib/feedScope.js';
+import { normalizeFeedScope, resolveFeedScope, scopeWhere, widerScope } from '../lib/feedScope.js';
 import { scheduleVenueEventPush } from '../lib/discoveryPush.js';
 
 const router = Router();
@@ -738,9 +738,99 @@ async function applyPublicFeedScope(req, where) {
   if (req.query.id || req.query.venue_id) return;
   const feed = await resolveFeedScope(req);
   if (!feed) return;
+  applyFeedToEventWhere(where, feed);
+}
+
+/**
+ * The public Events page sends `feed_scope` and no venue. Signed-in party goers
+ * must see that catalog. Business lists (a venue, staff context, or an id) stay isolated.
+ */
+function isPublicEventDiscovery(req) {
+  if (req.query.id || venueIdFromEventQuery(req.query) || staffCtxFromQuery(req.query)) return false;
+  return Boolean(normalizeFeedScope(req.query.feed_scope));
+}
+
+function applyFeedToEventWhere(where, feed) {
+  if (!feed) return;
   const scoped = scopeWhere(feed, { geoRelation: 'venue' });
   if (scoped.city && where.city) delete scoped.city;
   Object.assign(where, scoped);
+}
+
+function buildEventFilterWhere(req) {
+  const where = { deletedAt: null };
+  if (req.query.id) where.id = req.query.id;
+  if (req.query.venue_id) {
+    const venueIdRaw = venueIdFromQuery(req.query)
+      || (Array.isArray(req.query.venue_id) ? req.query.venue_id[0] : req.query.venue_id);
+    if (typeof venueIdRaw === 'string' && venueIdRaw.trim()) where.venueId = venueIdRaw.trim();
+  }
+  if (req.query.status) where.status = req.query.status;
+  if (req.query.city) where.city = { equals: String(req.query.city), mode: 'insensitive' };
+  const countryFilter = normalizeCountryCode(req.query.country_code || req.query.country);
+  if (countryFilter && !req.query.feed_scope) where.countryCode = countryFilter;
+  const eventFormatQ = String(req.query.event_format || '').trim().toUpperCase();
+  if (eventFormatQ === 'TICKETING_ONLY' || eventFormatQ === 'TABLE_HOSTING') {
+    where.eventFormat = eventFormatQ;
+  }
+  const searchQ = String(req.query.q || req.query.search || '').trim();
+  if (searchQ) {
+    where.title = { contains: searchQ, mode: 'insensitive' };
+  }
+  const eventScope = String(req.query.event_scope || 'all').toLowerCase();
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  if (eventScope === 'active') {
+    where.date = { gte: todayStart };
+  } else if (eventScope === 'past') {
+    where.date = { lt: todayStart };
+  }
+  return where;
+}
+
+async function fetchFilteredEventList(req, where, now) {
+  const sort = String(req.query.sort || 'date');
+  const sortDesc = sort === '-date';
+  const take = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 100);
+  const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+  const paginated = String(req.query.paginated || '') === '1' || req.query.skip != null;
+  const followedSet = await followedVenueIdSet(req.userId);
+  const includeEnded = includeEndedFromQuery(req.query);
+  const whereMerged = mergePublishedNotEnded(where, now, { includeEnded });
+
+  if (paginated) {
+    const [total, events] = await Promise.all([
+      prisma.event.count({ where: whereMerged }),
+      prisma.event.findMany({
+        where: whereMerged,
+        orderBy: { date: sortDesc ? 'desc' : 'asc' },
+        skip,
+        take,
+      }),
+    ]);
+    const items = await mapEventRowsWithOptionalAttendance(events, { withAttendance: includeEnded });
+    return {
+      paginated: true,
+      items,
+      total,
+      hasMore: skip + events.length < total,
+      skip,
+      limit: take,
+    };
+  }
+
+  const fetchCap = req.userId && followedSet.size > 0 ? Math.min(take * 15, 500) : take;
+  const events = await prisma.event.findMany({
+    where: whereMerged,
+    orderBy: { date: sortDesc ? 'desc' : 'asc' },
+    take: fetchCap,
+  });
+  const ordered =
+    req.userId && followedSet.size > 0
+      ? sortEventsByFollowThenDate(events, followedSet, sortDesc).slice(0, take)
+      : events;
+  const items = await mapEventRowsWithOptionalAttendance(ordered, { withAttendance: includeEnded });
+  return { paginated: false, items };
 }
 
 router.get('/', optionalAuth, async (req, res, next) => {
@@ -1046,78 +1136,52 @@ router.get('/:id/hosted-tables-summary', optionalAuth, async (req, res, next) =>
 router.get('/filter', optionalAuth, async (req, res, next) => {
   try {
     const now = new Date();
-    const where = { deletedAt: null };
-    if (req.query.id) where.id = req.query.id;
-    if (req.query.venue_id) {
-      const venueIdRaw = venueIdFromQuery(req.query)
-        || (Array.isArray(req.query.venue_id) ? req.query.venue_id[0] : req.query.venue_id);
-      if (typeof venueIdRaw === 'string' && venueIdRaw.trim()) where.venueId = venueIdRaw.trim();
-    }
-    if (req.query.status) where.status = req.query.status;
-    if (req.query.city) where.city = { equals: String(req.query.city), mode: 'insensitive' };
-    const countryFilter = normalizeCountryCode(req.query.country_code || req.query.country);
-    if (countryFilter && !req.query.feed_scope) where.countryCode = countryFilter;
-    const eventFormatQ = String(req.query.event_format || '').trim().toUpperCase();
-    if (eventFormatQ === 'TICKETING_ONLY' || eventFormatQ === 'TABLE_HOSTING') {
-      where.eventFormat = eventFormatQ;
-    }
-    const searchQ = String(req.query.q || req.query.search || '').trim();
-    if (searchQ) {
-      where.title = { contains: searchQ, mode: 'insensitive' };
-    }
-    const eventScope = String(req.query.event_scope || 'all').toLowerCase();
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    if (eventScope === 'active') {
-      where.date = { gte: todayStart };
-    } else if (eventScope === 'past') {
-      where.date = { lt: todayStart };
-    }
-    if (shouldIsolateEventList(req)) {
+    const where = buildEventFilterWhere(req);
+    let requestedFeed = null;
+    let effectiveFeed = null;
+    if (isPublicEventDiscovery(req)) {
+      requestedFeed = await resolveFeedScope(req);
+      effectiveFeed = requestedFeed;
+      applyFeedToEventWhere(where, requestedFeed);
+    } else if (shouldIsolateEventList(req)) {
       await applyOwnedOrStaffEventIsolation(req, where);
     } else {
       await applyPublicFeedScope(req, where);
     }
-    const sort = String(req.query.sort || 'date');
-    const sortDesc = sort === '-date';
-    const take = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 100);
-    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
-    const paginated = String(req.query.paginated || '') === '1' || req.query.skip != null;
-    const followedSet = await followedVenueIdSet(req.userId);
-    const includeEnded = includeEndedFromQuery(req.query);
-    const whereMerged = mergePublishedNotEnded(where, now, { includeEnded });
 
-    if (paginated) {
-      const [total, events] = await Promise.all([
-        prisma.event.count({ where: whereMerged }),
-        prisma.event.findMany({
-          where: whereMerged,
-          orderBy: { date: sortDesc ? 'desc' : 'asc' },
-          skip,
-          take,
-        }),
-      ]);
-      const items = await mapEventRowsWithOptionalAttendance(events, { withAttendance: includeEnded });
+    let result = await fetchFilteredEventList(req, where, now);
+    const explicitCity = typeof req.query.city === 'string' && req.query.city.trim();
+    if (requestedFeed && !result.paginated && !explicitCity) {
+      while (result.items.length === 0) {
+        const wider = widerScope(effectiveFeed);
+        if (!wider) break;
+        effectiveFeed = wider;
+        const nextWhere = buildEventFilterWhere(req);
+        applyFeedToEventWhere(nextWhere, wider);
+        result = await fetchFilteredEventList(req, nextWhere, now);
+      }
+    }
+
+    if (result.paginated) {
       return res.json({
-        items,
-        total,
-        hasMore: skip + events.length < total,
-        skip,
-        limit: take,
+        items: result.items,
+        total: result.total,
+        hasMore: result.hasMore,
+        skip: result.skip,
+        limit: result.limit,
       });
     }
 
-    const fetchCap = req.userId && followedSet.size > 0 ? Math.min(take * 15, 500) : take;
-    const events = await prisma.event.findMany({
-      where: whereMerged,
-      orderBy: { date: sortDesc ? 'desc' : 'asc' },
-      take: fetchCap,
-    });
-    const ordered =
-      req.userId && followedSet.size > 0
-        ? sortEventsByFollowThenDate(events, followedSet, sortDesc).slice(0, take)
-        : events;
-    res.json(await mapEventRowsWithOptionalAttendance(ordered, { withAttendance: includeEnded }));
+    if (String(req.query.scope_meta || '') === '1') {
+      return res.json({
+        items: result.items,
+        feedScope: effectiveFeed?.scope || requestedFeed?.scope || null,
+        requestedScope: requestedFeed?.scope || null,
+        widened: Boolean(requestedFeed && effectiveFeed && effectiveFeed.scope !== requestedFeed.scope),
+        countryCode: requestedFeed?.countryCode || null,
+      });
+    }
+    res.json(result.items);
   } catch (err) {
     next(err);
   }

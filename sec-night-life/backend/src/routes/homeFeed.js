@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { resolveFeedScope, feedScopeCacheKey } from '../lib/feedScope.js';
+import { resolveFeedScope, feedScopeCacheKey, widerScope } from '../lib/feedScope.js';
 import { parseGeoQuery } from '../lib/geo.js';
 import { prisma } from '../lib/prisma.js';
 import { authenticateToken, optionalAuth } from '../middleware/auth.js';
@@ -51,11 +51,24 @@ router.get('/community-hosted-events', optionalAuth, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 30);
     const feed = await resolveFeedScope(req);
-    const cacheKey = `home:community-events:v3:${req.userId || 'anon'}:${feedScopeCacheKey(feed)}:${limit}`;
+    const cacheKey = `home:community-events:v4:${req.userId || 'anon'}:${feedScopeCacheKey(feed)}:${limit}`;
     const cached = await cacheGetJson(cacheKey);
     if (cached) return res.json(cached);
-    const items = await buildCommunityHostedEvents({ limit, userId: req.userId || null, feed });
-    const payload = { items };
+    let effectiveFeed = feed;
+    let items = await buildCommunityHostedEvents({ limit, userId: req.userId || null, feed });
+    while (feed && items.length === 0) {
+      const wider = widerScope(effectiveFeed);
+      if (!wider) break;
+      effectiveFeed = wider;
+      items = await buildCommunityHostedEvents({ limit, userId: req.userId || null, feed: wider });
+    }
+    const payload = {
+      items,
+      feedScope: effectiveFeed?.scope || null,
+      requestedScope: feed?.scope || null,
+      widened: Boolean(feed && effectiveFeed && effectiveFeed.scope !== feed.scope),
+      countryCode: feed?.countryCode || null,
+    };
     await cacheSetJson(cacheKey, payload, 20);
     res.json(payload);
   } catch (err) {
